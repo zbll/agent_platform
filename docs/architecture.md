@@ -60,29 +60,32 @@
 
 ```mermaid
 graph TB
-    subgraph 桌面壳 Tauri (Rust, 薄)
-        W[窗口/系统能力<br/>启动并监督 sidecar]
+    subgraph tauri["桌面壳 Tauri（Rust，薄壳）"]
+        W["窗口 / 系统能力<br>启动并监督 sidecar"]
     end
-    subgraph 前端 React (WebView)
-        UI[会话 UI<br/>聊天流/工具卡片/审批抽屉]
-        WS[WebSocket 客户端]
+
+    subgraph web["前端 React（WebView）"]
+        UI["会话 UI<br>聊天流 / 工具卡片 / 审批抽屉"]
+        WS["WebSocket 客户端"]
     end
-    subgraph 核心 bun sidecar (业务重心)
-        SVR[事件服务<br/>WS: 127.0.0.1 + token 鉴权]
-        G[LangGraph 编译图<br/>supervisor + 子图]
-        TOOL[工具子系统<br/>沙箱/权限/审批]
-        PROV[Provider 层<br/>多模型抽象]
-        CKPT[SQLite Checkpointer<br/>+ 会话索引]
-        MCP[ MCP 客户端]
-        W ^..-> SVR
-        UI -- 本地 WS/JSON-RPC --> WS
-        WS -- 事件流 --> SVR
-        SVR --> G
-        G --> TOOL
-        G --> PROV
-        CKPT --> G
-        MCP --> TOOL
+
+    subgraph core["核心 bun sidecar（业务重心）"]
+        SVR["事件服务<br>WS：127.0.0.1 + token 鉴权"]
+        G["LangGraph 编译图<br>supervisor + 子图"]
+        TOOL["工具子系统<br>沙箱 / 权限 / 审批"]
+        PROV["Provider 层<br>多模型抽象"]
+        CKPT["SQLite Checkpointer + 会话索引"]
+        MCP["MCP 客户端"]
     end
+
+    W -. 启动并监督 .-> SVR
+    UI -->|本地 WS / JSON-RPC| WS
+    WS -->|事件流| SVR
+    SVR --> G
+    G --> TOOL
+    G --> PROV
+    CKPT --> G
+    MCP --> TOOL
 ```
 
 通信链路：**前端 ⇄ (WebSocket, 127.0.0.1) ⇄ bun sidecar**。Rust 壳负责启动 sidecar 并注入鉴权 token；业务数据不经过 Rust，避免高频事件流在进程间反复拷贝。
@@ -97,13 +100,13 @@ graph TB
 
 ```mermaid
 graph TD
-    START -->|用户输入| supervisor{意图路由}
-    supervisor -->|自由对话| chat[chat 节点<br/>无工具, 直接答复]
-    supervisor -->|需要工具| react[ReAct 子图]
-    supervisor -->|工作流| wf[可选: 垂直工作流子图]
-    chat --> END
-    react --> END
-    wf --> END
+    START_["用户输入"] --> supervisor{"意图路由"}
+    supervisor -->|自由对话| chat["chat 节点<br>无工具，直接答复"]
+    supervisor -->|需要工具| react["ReAct 子图"]
+    supervisor -->|工作流| wf["可选：垂直工作流子图"]
+    chat --> END_
+    react --> END_
+    wf --> END_
 ```
 
 - 顶层是一个 **supervisor 图**（意图路由），内部挂**子图**。每个"能力域"（文档处理、网页调研、未来加的垂直流程）都是一个独立子图，可独立测试、独立开关。这是 LangGraph 相对"单条 ReAct 循环"的价值所在：能力与流程可组合、可编排。
@@ -112,27 +115,32 @@ graph TD
 ### 4.2 状态定义
 
 ```typescript
-// packages/shared/src/state.ts （示意，非最终）
+// apps/core/src/agent/state.ts （与实现一致）
 const AgentState = Annotation.Root({
   /** 对话消息流（模型、用户、工具结果混排） */
   messages: Annotation<BaseMessage[]>({ reducer: messagesStateReducer }),
 
-  /** 当前挂起的审批动作；由审批节点写入，末尾节点消费后清空 */
-  pendingAction: Annotation<PendingAction | undefined>({
-    reducer: (_prev, next) => next,        // 每轮覆盖
-  }),
+  /** agent 节点产出、等审批的 tool_calls */
+  pendingCalls: Annotation<ToolCall[] | undefined>({ reducer: (_prev, next) => next }),
+
+  /** 审批通过、待执行的 tool_calls */
+  approved: Annotation<ToolCall[] | undefined>({ reducer: (_prev, next) => next }),
 
   /** 结构化事件日志（工具调用/搜索/生成等），供前端还原时间线 */
-  meta: Annotation<AgentMeta[]>({ reducer: (a, b) => a.concat(b) }),
+  meta: Annotation<AgentMeta[]>({ reducer: (a, b) => (a ?? []).concat(b ?? []) }),
 
-  /** 本次会话上下文（工作区、来源文档等） */
-  context: Annotation<SessionContext>({ reducer: (_, n) => n }),
+  /** 本次会话上下文（工作区等） */
+  context: Annotation<{ workspace?: string }>({ reducer: (_, n) => n }),
 });
 
+// packages/shared/src/types.ts：挂起动作对外结构
 type PendingAction =
-  | { kind: "tool_approval"; toolCall: ToolCall; risk: RiskLevel; reason: string }
+  | { kind: "tool_approval"; calls: PendingToolCall[] }
   | { kind: "ask_user"; question: string; options?: string[] };
 ```
+
+注意：挂起中的审批信息不放在 state 里——`interrupt()` 挂起时节点尚未 `return`，
+该步 writes 写不进 checkpoint，审批内容由 `__interrupt__` 事件直接传达。
 
 所有字段走 `Annotation.Root`，方便后续增量加通道。
 
@@ -140,23 +148,23 @@ type PendingAction =
 
 ```mermaid
 graph LR
-    A[agent<br/>LLM 决定 tool_calls] --> T{tool_calls?}
-    T -->|无| E[END / 汇总答复]
-    T -->|有| AP{需要审批?}
-    AP -->|是| H[审批节点<br/>interrupt 挂起, 等待用户决策]
-    H -->|Command resume=批准/修改| X[execute_tools<br/>执行工具]
-    AP -->|否(低风险)| X
+    A["agent<br>LLM 决定 tool_calls"] --> T{"有 tool_calls?"}
+    T -->|无| E["总结答复 = END"]
+    T -->|有| AP{"需要审批?"}
+    AP -->|是| H["审批节点<br>interrupt 挂起，等用户决策"]
+    H -->|"Command resume = 决策"| X["execute_tools<br>执行工具"]
+    AP -->|否（低风险）| X
     X --> A
 ```
 
 关键点：
 
 1. **agent 节点**：用某 provider 的绑定工具 chat model 生成回复 + `tool_calls`。
-2. **审批节点**：遍历 `tool_calls`，查权限策略。需要审批的 → 写 `pendingAction` → `interrupt(pendingAction)` 挂起图。挂起期间：
+2. **审批节点**：遍历 `tool_calls` 组装 `PendingAction` → `interrupt(pendingAction)` 挂起图，内容经 `__interrupt__` 事件发给前端。挂起期间：
    - 前端收到 `__interrupt__` 事件，渲染"工具审批卡片"（工具名、参数 JSON、风险等级、拒绝/批准/修改按钮）。
-   - 用户操作 → 前端发送决策 → 后端 `graph.invoke(new Command({ resume: decision }))` → 图从审批节点后恢复。
+   - 用户操作 → 前端发送决策 → 后端 `graph.invoke(new Command({ resume: decision }))` → 图从卡住的节点恢复。
    - 该机制在本机已实测通过（见 §2.2）。
-3. **execute_tools 节点**：用 `ToolNode`（langgraph 内置）执行已通过的 `tool_calls`。沙箱与策略在工具层强制，审批只是 UX 前置。
+3. **execute_tools 节点**：执行已批准的 `tool_calls`（自实现，非 langgraph 内置 `ToolNode`——需要按审批结果过滤执行）。沙箱与策略在工具层强制，审批只是 UX 前置。
 4. 循环回到 agent 节点，直到不再产生 `tool_calls`。
 
 ### 4.4 多轮与恢复
@@ -170,13 +178,11 @@ graph LR
 
 ```mermaid
 graph TB
-    CFG[配置: model + provider 名]
-    FACT[Provider 工厂]
-    CFG --> FACT
-    FACT --> ANT[Anthropic] --> LC[LangChain ChatModel 统一接口<br/>bind_tools / stream]
-    FACT --> OAI[OpenAI 兼容<br/>含豆包/通义/Ollama 端点]
-    FACT --> LLM[Ollama 本地模型]
-    LC --> REACT[ReAct 子图 agent 节点]
+    CFG["配置：model + provider 名"] --> FACT["Provider 工厂"]
+    FACT --> ANT["Anthropic"] --> LC["LangChain ChatModel 统一接口<br>bind_tools / stream"]
+    FACT --> OAI["OpenAI 兼容<br>含豆包 / 通义 / Ollama 端点"]
+    FACT --> LLM["Ollama 本地模型"]
+    LC --> REACT["ReAct 子图 agent 节点"]
 ```
 
 - 对外只暴露 LangChain `BaseChatModel` 统一接口；图代码不感知具体厂商。
