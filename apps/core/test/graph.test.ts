@@ -118,3 +118,32 @@ describe("流式 token 事件", () => {
     expect(events2.some((e) => e.kind === "token")).toBe(true);
   });
 });
+
+describe("工具事件（tool 通道）", () => {
+  it("批准的工具调用发出 start/end 两个事件", async () => {
+    const wsDir = await mkdtemp(join(tmpdir(), "agent-platform-test-"));
+    try {
+      const rt = new AgentRuntime({ ...loadConfig(), provider: "mock" }, { dbPath: ":memory:" });
+      const session = rt.createSession(wsDir);
+
+      const events1: ServerEvent[] = [];
+      await rt.invoke(session.id, "帮我记录一下", (ev) => events1.push(ev));
+      const intr = events1.find((e) => e.kind === "interrupt") as
+        | Extract<ServerEvent, { kind: "interrupt" }>
+        | undefined;
+      const callId = intr?.action.kind === "tool_approval" ? intr.action.calls[0]!.id : "";
+
+      const events2: ServerEvent[] = [];
+      await rt.resume(session.id, { allows: [callId] }, (ev) => events2.push(ev));
+
+      const tools = events2.filter(
+        (e): e is Extract<ServerEvent, { kind: "tool" }> => e.kind === "tool",
+      );
+      expect(tools).toHaveLength(2); // start + end 各一次
+      expect(tools[0]!.payload).toMatchObject({ kind: "start", name: "write_memo", callId });
+      expect(tools[1]!.payload).toMatchObject({ kind: "end", name: "write_memo", ok: true });
+    } finally {
+      await rm(wsDir, { recursive: true, force: true });
+    }
+  });
+});

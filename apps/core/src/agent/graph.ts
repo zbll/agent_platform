@@ -9,7 +9,7 @@ import type { BaseChatModel } from "@langchain/core/language_models/chat_models"
 import type { Runnable, RunnableConfig } from "@langchain/core/runnables";
 import { END, interrupt, MemorySaver, START, StateGraph } from "@langchain/langgraph";
 import type { BaseCheckpointSaver } from "@langchain/langgraph-checkpoint";
-import type { AgentMeta, ApprovalDecision, PendingAction } from "@agent-platform/shared";
+import type { AgentMeta, ApprovalDecision, PendingAction, ToolEventPayload } from "@agent-platform/shared";
 
 import { AgentState, type AgentStateType } from "./state";
 import { evaluateToolCall, getTool, listTools } from "../tools/registry";
@@ -37,6 +37,18 @@ type TokenSink = (text: string) => void;
 
 function tokenSinkOf(config: RunnableConfig): TokenSink | undefined {
   return config.configurable?.[TOKEN_SINK_KEY] as TokenSink | undefined;
+}
+
+/**
+ * 工具生命周期事件（start/end）同样经 config 逐 run 传给 execute_tools 节点，
+ * 转成协议 `tool` 事件供前端渲染工具卡片（展开/收起）。与 token sink 同一设计：
+ * 走 config 保证多会话/多连接各自归位，不进 state。
+ */
+export const TOOL_SINK_KEY = "agentPlatformToolSink";
+type ToolSink = (payload: ToolEventPayload) => void;
+
+function toolSinkOf(config: RunnableConfig): ToolSink | undefined {
+  return config.configurable?.[TOOL_SINK_KEY] as ToolSink | undefined;
 }
 
 /** agent 节点：让模型基于历史消息生成回复或工具调用。 */
@@ -168,37 +180,39 @@ async function runTool(call: ToolCall, ctx: ToolContext): Promise<ToolMessage> {
  * 每个调用的开始/结束都向 `meta` 追加一条结构化日志（tool 通道），前端据此
  * 展开/收起"工具卡片"。
  */
-async function executeToolsNode(s: AgentStateType): Promise<Partial<AgentStateType>> {
+async function executeToolsNode(
+  s: AgentStateType,
+  config: RunnableConfig,
+): Promise<Partial<AgentStateType>> {
   const calls = s.approved ?? [];
   const ctx: ToolContext = { workspace: s.context?.workspace };
   const toolMessages: BaseMessage[] = [];
   const meta: AgentMeta[] = [];
+  const emitTool = toolSinkOf(config);
 
   for (const call of calls) {
     const callId = call.id ?? "";
-    meta.push({
-      ts: new Date().toISOString(),
-      type: "tool",
-      tool: {
-        kind: "start",
-        callId,
-        name: call.name,
-        summary: JSON.stringify(call.args).slice(0, 250),
-      },
-    });
+    const start: ToolEventPayload = {
+      kind: "start",
+      callId,
+      name: call.name,
+      summary: JSON.stringify(call.args).slice(0, 250),
+    };
+    meta.push({ ts: new Date().toISOString(), type: "tool", tool: start });
+    emitTool?.(start);
+
     const result = await runTool(call, ctx);
     toolMessages.push(result);
-    meta.push({
-      ts: new Date().toISOString(),
-      type: "tool",
-      tool: {
-        kind: "end",
-        callId,
-        name: call.name,
-        ok: !/^(执行失败|工具不存在)/.test(result.content as string),
-        summary: (result.content as string).slice(0, 250),
-      },
-    });
+    const ok = !/^(执行失败|工具不存在)/.test(result.content as string);
+    const end: ToolEventPayload = {
+      kind: "end",
+      callId,
+      name: call.name,
+      ok,
+      summary: (result.content as string).slice(0, 250),
+    };
+    meta.push({ ts: new Date().toISOString(), type: "tool", tool: end });
+    emitTool?.(end);
   }
 
   return { messages: toolMessages, meta, approved: undefined };
