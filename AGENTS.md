@@ -1,0 +1,60 @@
+# AGENTS.md
+
+面向 AI 编程助手（Claude Code / Cursor / Copilot 等）的快速上手文档。技术细节与设计背景见 [docs/architecture.md](docs/architecture.md)。
+
+## 项目是什么
+
+类似 Claude Code 的**通用办公 agent 桌面应用**。核心是一个跑在 bun 上的 langgraph agent（`apps/core`），通过本地 WebSocket 对外提供服务；桌面壳（Tauri）尚未搭建。
+
+当前进度：M1/M2 已完成（ReAct 审批循环 + 多 provider + sqlite 持久化），M3 起是桌面壳与前端。
+
+## 快速命令
+
+```bash
+bun install
+bun test                  # 全部单测（bun:test，位于 apps/core/test）
+bunx tsc --noEmit -p apps/core/tsconfig.json   # 类型检查
+AGENT_DB_PATH=:memory: bun run core           # 启动 WS 服务（默认 mock provider）
+bun --cwd apps/core script/smoke.mjs             # mock 审批闭环冒烟
+```
+
+provider 用环境变量配置（无配置文件）：`AGENT_MODEL_PROVIDER`（mock/openai-compatible/anthropic/ollama）、`AGENT_MODEL_NAME`、`AGENT_BASE_URL`、`AGENT_API_KEY`、`AGENT_DB_PATH`。
+
+## 架构核心
+
+- **图**（`apps/core/src/agent/graph.ts`）：`agent → approve → execute_tools → agent` ReAct 循环。
+  - `agent` 让绑定工具后的模型生成回复或 `tool_calls`；
+  - `approve` 用 `interrupt(pendingAction)` 挂起，把审批内容经 `__interrupt__` 事件发出，等待 `Command({ resume: decision })` 恢复；
+  - `execute_tools` 执行**已批准**的调用（自实现，未用 langgraph `ToolNode`，因为要按审批结果过滤）。
+- **状态**（`apps/core/src/agent/state.ts`）：`messages` / `pendingCalls` / `approved` / `meta` / `context`。挂起中的审批**不在 state 里**（interrupt 挂起时节点尚未 return，写不进 checkpoint），一律通过事件传达。
+- **运行时**（`apps/core/src/server/runtime.ts`）：会话生命周期 + 图运行，产出事件流，不依赖传输层。
+- **服务**（`apps/core/src/server/server.ts`）：Bun WebSocket，JSON-RPC 协议（`packages/shared/src/protocol.ts`，zod 校验）：
+  - 客户端 → 服务端：`session.create/list/get`、`tools.list`、`run.invoke`、`run.resume`、`run.cancel`
+  - 服务端 → 客户端事件：`token` / `state` / `tool` / `interrupt` / `done` / `error`
+- **工具**（`apps/core/src/tools/registry.ts`）：注册表 + 风险等级。**内置工具副作用注册**需显式 `import "../tools/registerBuiltins"`（在 graph.ts 顶部；测试里也要 import，否则 listTools 为空）。沙箱（`tools/sandbox.ts`）：工作区路径白名单、SSRF 地址黑名单。
+- **持久化**：`apps/core/src/store/checkpointer.ts`（bun:sqlite 自实现 langgraph checkpointer）+ `sessions.ts`（会话索引）/ `db.ts`（打开数据库，支持 `:memory:`）。
+
+## 关键技术约束（踩过的坑，务必备照执行）
+
+1. **版本必须同代**：`@langchain/langgraph`（^1.7.x）与 `@langchain/core`（^1.x）必须同时代。langgraph 0.2.x 只认 core <0.4，混装会触发 bun peer 警告。改任意一个都要检查另一个。
+2. **`graph.stream()` 在 bun 上要先 `await`**：它返回 Promise，`await` 后才可 `for await`。非法输入（如 `stream(undefined)`）抛 `EmptyInputError`。
+3. **不用官方 `@langchain/langgraph-checkpoint-sqlite`**：依赖 `better-sqlite3`（native addon，bun 下安装编译失败）；`node:sqlite` 在 bun 上也 resolve 不了。用它那套的直接等价的 `bun:sqlite` 自实现（已存在，沿用）。
+4. **bun:sqlite 的类是 `Database`**，不是 Node 的 `DatabaseSync`。
+5. **ESM 循环依赖坑**：registry ↔ builtin 之间有 import 环，`registerBuiltins.ts` 专门负责副作用注册，别把内置工具 import 挪回 registry.ts 底部。
+6. **不要给 `interrupt` 显式泛型**：langgraph 1.x 把它当 payload/resume 统一类型用，显式泛型会让类型报错；用 `as ApprovalDecision` 收窄 resume 值即可。`Command` 传给 `graph.stream` 也需要 `as never`（类型签名的节点名方案过严）。
+7. **Provider key 走环境变量**：绝不把 API key 写进代码/配置/提交。新增 key 相关逻辑用 `AGENT_API_KEY`（可用 `AGENT_API_KEY_ENV` 换变量名）。
+
+## 新增改动时的检查清单
+
+- [ ] `apps/core/test/` 下加对应单测（图的审批闭环、sandbox 边界、协议 schema）
+- [ ] `bun test` 与 `bunx tsc --noEmit -p apps/core/tsconfig.json` 全绿
+- [ ] 若动了协议（`packages/shared/src/protocol.ts`），同步 smoke 脚本与前端（如已建）
+- [ ] 设计文档 `docs/architecture.md` 与技术现状保持一致（已删通道/已实现的功能及时同步）
+
+## 开发规范（本仓库要求）
+
+- 代码与注释使用简体中文；标识符、协议字段用英文。
+- 每项工作保持最小必要改动，优先复用现有工具注册表/协议/运行时，不重复造轮子。
+- **git 提交信息必须**：
+  - 前缀：`[IMP]` 改进现有功能 / `[FIX]` 修 bug / `[REF]` 重构 / `[ADD]` 新功能 / `[REM]` 删除 / `[OTH]` 其他；
+  - 正文不带任何 AI 相关署名（不写 Co-Authored-By 等）。
