@@ -1,4 +1,6 @@
 import { describe, expect, it } from "bun:test";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { assertPublicUrl, resolveInWorkspace } from "../src/tools/sandbox";
 import { getTool, listTools } from "../src/tools/registry";
 // 副作用导入：注册内置工具
@@ -20,10 +22,11 @@ describe("sandbox 边界", () => {
   });
 
   it("路径解析不允许逃逸工作区", () => {
-    expect(resolveInWorkspace("/tmp/ws", "a.txt")).toBe("/tmp/ws/a.txt");
-    expect(resolveInWorkspace("/tmp/ws", "sub/./b.txt")).toBe("/tmp/ws/sub/b.txt");
-    expect(() => resolveInWorkspace("/tmp/ws", "../secret.txt")).toThrow();
-    expect(() => resolveInWorkspace("/tmp/ws", "sub/../../secret.txt")).toThrow();
+    const ws = join(tmpdir(), "ws");
+    expect(resolveInWorkspace(ws, "a.txt")).toBe(join(ws, "a.txt"));
+    expect(resolveInWorkspace(ws, "sub/./b.txt")).toBe(join(ws, "sub", "b.txt"));
+    expect(() => resolveInWorkspace(ws, "../secret.txt")).toThrow();
+    expect(() => resolveInWorkspace(ws, "sub/../../secret.txt")).toThrow();
   });
 });
 
