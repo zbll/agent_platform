@@ -142,10 +142,11 @@ export class AgentRuntime {
     return { meta: this.mustGet(sessionId), messages: await this.messages(sessionId) };
   }
 
-  /** 会话消息列表（便捷方法，等价于 `sessionState` 的 messages 部分）。 */
+  /** 会话消息列表（便捷方法，等价于 `sessionState` 的 messages 部分）。空会话返回 []。 */
   async messages(sessionId: string): Promise<ChatItem[]> {
     const gs = await this.graph.getState({ configurable: { thread_id: sessionId } });
-    return (gs.values.messages as BaseMessage[]).map(serializeMessage);
+    // 空会话没有任何 checkpoint，values.messages 通道未初始化，须默认成空数组。
+    return ((gs.values.messages ?? []) as BaseMessage[]).map(serializeMessage);
   }
 
   /* ---------------- 运行 ---------------- */

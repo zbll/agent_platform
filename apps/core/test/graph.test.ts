@@ -147,3 +147,12 @@ describe("工具事件（tool 通道）", () => {
     }
   });
 });
+
+describe("会话消息读取", () => {
+  it("空会话（仅创建未对话）读取消息返回空数组而非抛错", async () => {
+    const rt = new AgentRuntime({ ...loadConfig(), provider: "mock" }, { dbPath: ":memory:" });
+    const session = rt.createSession();
+    const messages = await rt.messages(session.id);
+    expect(messages).toEqual([]);
+  });
+});
