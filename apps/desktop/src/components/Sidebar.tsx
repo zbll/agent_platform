@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { MessageSquare, Plus } from "lucide-react";
+import { MessageSquare, Plus, Settings } from "lucide-react";
 import type { SessionMeta } from "@agent-platform/shared";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -20,6 +20,7 @@ interface SidebarProps {
   conn: ConnectionState;
   onNew: (workspace?: string) => void;
   onSwitch: (id: string) => void;
+  onOpenSettings: () => void;
 }
 
 function fmtTime(iso: string): string {
@@ -29,7 +30,7 @@ function fmtTime(iso: string): string {
 }
 
 /** 左侧会话列表：新建（可填工作区）/ 切换 / 连接状态。 */
-export function Sidebar({ sessions, activeId, conn, onNew, onSwitch }: SidebarProps) {
+export function Sidebar({ sessions, activeId, conn, onNew, onSwitch, onOpenSettings }: SidebarProps) {
   const [open, setOpen] = useState(false);
   const [workspace, setWorkspace] = useState("");
 
@@ -78,7 +79,18 @@ export function Sidebar({ sessions, activeId, conn, onNew, onSwitch }: SidebarPr
             conn === "connected" ? "bg-emerald-500" : conn === "connecting" ? "bg-amber-400" : "bg-red-500",
           )}
         />
-        {conn === "connected" ? "core 已连接" : conn === "connecting" ? "连接中…" : "连接断开，重试中…"}
+        <span className="min-w-0 flex-1 truncate">
+          {conn === "connected" ? "core 已连接" : conn === "connecting" ? "连接中…" : "连接断开，重试中…"}
+        </span>
+        <Button
+          variant="ghost"
+          size="icon"
+          className="size-6"
+          onClick={onOpenSettings}
+          aria-label="设置"
+        >
+          <Settings className="size-3.5" />
+        </Button>
       </div>
 
       <Dialog open={open}>

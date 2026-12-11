@@ -1,10 +1,13 @@
+import { useState } from "react";
 import { useAgent } from "@/hooks/useAgent";
 import { Sidebar } from "@/components/Sidebar";
 import { ChatArea } from "@/components/ChatArea";
+import { SettingsDialog } from "@/components/SettingsDialog";
 
-/** 桌面主界面：左侧会话列表 + 右侧聊天区（聊天流/工具卡片/审批抽屉）。 */
+/** 桌面主界面：左侧会话列表 + 右侧聊天区（聊天流/工具卡片/审批抽屉）+ 设置页。 */
 export default function App() {
   const agent = useAgent();
+  const [settingsOpen, setSettingsOpen] = useState(false);
   return (
     <div className="flex h-screen overflow-hidden bg-background text-foreground">
       <Sidebar
@@ -13,6 +16,7 @@ export default function App() {
         conn={agent.conn}
         onNew={(workspace) => void agent.createSession(workspace)}
         onSwitch={(id) => void agent.switchSession(id)}
+        onOpenSettings={() => setSettingsOpen(true)}
       />
       <ChatArea
         activeId={agent.activeId}
@@ -25,6 +29,13 @@ export default function App() {
         onSend={(t) => void agent.send(t)}
         onCancel={() => void agent.cancelRun()}
         onDecide={(allows) => void agent.decide(allows)}
+      />
+      <SettingsDialog
+        open={settingsOpen}
+        onOpenChange={setSettingsOpen}
+        getConfig={agent.getProviderConfig}
+        saveConfig={agent.saveProviderConfig}
+        checkConfig={agent.checkProviderConfig}
       />
     </div>
   );

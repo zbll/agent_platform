@@ -1,5 +1,12 @@
 import { useCallback, useEffect, useReducer, useRef } from "react";
-import type { ApprovalDecision, ChatItem, PendingAction, ServerEvent, SessionMeta } from "@agent-platform/shared";
+import type {
+  ApprovalDecision,
+  ChatItem,
+  PendingAction,
+  ProviderConfig,
+  ServerEvent,
+  SessionMeta,
+} from "@agent-platform/shared";
 import { AgentClient } from "@/lib/client";
 
 /** 前端展示用消息（在 ChatItem 基础上补 id / 时间戳）。 */
@@ -294,6 +301,35 @@ export function useAgent() {
     [state.activeId],
   );
 
+  /* ---------------- 配置（设置页用） ---------------- */
+
+  const getProviderConfig = useCallback(async (): Promise<ProviderConfig> => {
+    const client = clientRef.current;
+    if (!client) throw new Error("未连接 core");
+    return client.configGet();
+  }, []);
+
+  const saveProviderConfig = useCallback(
+    async (params: {
+      provider: string;
+      model: string;
+      baseUrl?: string;
+      apiKeyEnvName?: string;
+      apiKey?: string;
+    }): Promise<ProviderConfig> => {
+      const client = clientRef.current;
+      if (!client) throw new Error("未连接 core");
+      return client.configSet(params);
+    },
+    [],
+  );
+
+  const checkProviderConfig = useCallback(async () => {
+    const client = clientRef.current;
+    if (!client) throw new Error("未连接 core");
+    return client.configCheck();
+  }, []);
+
   return {
     ...state,
     send,
@@ -301,5 +337,8 @@ export function useAgent() {
     cancelRun,
     createSession,
     switchSession,
+    getProviderConfig,
+    saveProviderConfig,
+    checkProviderConfig,
   };
 }

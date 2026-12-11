@@ -1,4 +1,4 @@
-import type { ApprovalDecision, ServerEvent, SessionMeta } from "@agent-platform/shared";
+import type { ApprovalDecision, ProviderConfig, ServerEvent, SessionMeta } from "@agent-platform/shared";
 
 /**
  * WS 协议客户端：core 的 JSON-RPC 请求/响应 + 事件流，封装成 Promise API。
@@ -110,6 +110,29 @@ export class AgentClient {
 
   cancel(sessionId: string): Promise<null> {
     return this.request("run.cancel", { sessionId }) as Promise<null>;
+  }
+
+  /* ---------------- 配置 ---------------- */
+
+  /** 读取当前 provider 配置（设置页预填；不含 key 值）。 */
+  configGet(): Promise<ProviderConfig> {
+    return this.request("config.get") as Promise<ProviderConfig>;
+  }
+
+  /** 应用新 provider 配置（保存 config.toml + 即时重建模型；apiKey 仅运行时注入）。 */
+  configSet(params: {
+    provider: string;
+    model: string;
+    baseUrl?: string;
+    apiKeyEnvName?: string;
+    apiKey?: string;
+  }): Promise<ProviderConfig> {
+    return this.request("config.set", params) as Promise<ProviderConfig>;
+  }
+
+  /** 检查当前 provider 凭据是否就绪。 */
+  configCheck(): Promise<{ ok: boolean; message: string }> {
+    return this.request("config.check") as Promise<{ ok: boolean; message: string }>;
   }
 
   /* ---------------- 内部实现 ---------------- */
