@@ -1,6 +1,8 @@
 import { describe, expect, it } from "bun:test";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import JSZip from "jszip";
 import { assertPublicUrl, resolveInWorkspace } from "../src/tools/sandbox";
 import { getTool, listTools } from "../src/tools/registry";
 // 副作用导入：注册内置工具
@@ -35,7 +37,94 @@ describe("工具注册表", () => {
     const names = listTools().map((t) => t.name).sort();
     expect(names).toContain("web_fetch");
     expect(names).toContain("write_memo");
+    expect(names).toContain("file_list");
+    expect(names).toContain("file_read");
+    expect(names).toContain("doc_read");
     expect(getTool("write_memo")?.risk).toBe("medium");
     expect(getTool("web_fetch")?.risk).toBe("low");
+    expect(getTool("doc_read")?.risk).toBe("low");
+    expect(getTool("file_read")?.risk).toBe("medium");
+  });
+});
+
+describe("文件与文档工具", () => {
+  const run = (name: string, args: unknown, ws: string) => getTool(name)!.run(args, { workspace: ws });
+
+  it("file_list 列出目录结构与文件大小", async () => {
+    const ws = await mkdtemp(join(tmpdir(), "ap-tools-"));
+    try {
+      await writeFile(join(ws, "a.txt"), "hello");
+      await mkdir(join(ws, "sub"));
+      const res = (await run("file_list", {}, ws)) as {
+        items: { name: string; isDir: boolean; size: number }[];
+      };
+      const names = res.items.map((i) => i.name);
+      expect(names).toContain("a.txt");
+      expect(names).toContain("sub");
+      expect(res.items.find((i) => i.name === "a.txt")?.size).toBe(5);
+    } finally {
+      await rm(ws, { recursive: true, force: true });
+    }
+  });
+
+  it("file_read 读取内容、支持截断、拒绝越界", async () => {
+    const ws = await mkdtemp(join(tmpdir(), "ap-tools-"));
+    try {
+      await writeFile(join(ws, "a.txt"), "你好 world");
+      const full = (await run("file_read", { path: "a.txt" }, ws)) as {
+        content: string;
+        truncated: boolean;
+      };
+      expect(full.content).toBe("你好 world");
+      const short = (await run("file_read", { path: "a.txt", maxBytes: 4 }, ws)) as {
+        truncated: boolean;
+      };
+      expect(short.truncated).toBe(true);
+      await expect(run("file_read", { path: "../secret.txt" }, ws)).rejects.toThrow();
+    } finally {
+      await rm(ws, { recursive: true, force: true });
+    }
+  });
+
+  it("doc_read 抽取 txt/docx/pptx 文本，拒绝不支持的格式", async () => {
+    const ws = await mkdtemp(join(tmpdir(), "ap-tools-"));
+    try {
+      await writeFile(join(ws, "note.txt"), "纯文本内容");
+      const t = (await run("doc_read", { path: "note.txt" }, ws)) as { format: string; text: string };
+      expect(t.format).toBe("txt");
+      expect(t.text).toBe("纯文本内容");
+
+      // 用 jszip 现场构造最小 docx，跑通 mammoth 管线
+      const docx = new JSZip();
+      docx.file(
+        "_rels/.rels",
+        '<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>',
+      );
+      docx.file(
+        "word/document.xml",
+        '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>hello docx</w:t></w:r></w:p></w:body></w:document>',
+      );
+      await writeFile(join(ws, "a.docx"), Buffer.from(await docx.generateAsync({ type: "nodebuffer" })));
+      const d = (await run("doc_read", { path: "a.docx" }, ws)) as { format: string; text: string };
+      expect(d.format).toBe("docx");
+      expect(d.text).toContain("hello docx");
+
+      // pptx：jszip + <a:t> 正则抽取
+      const pptx = new JSZip();
+      pptx.file(
+        "ppt/slides/slide1.xml",
+        '<p:sld xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main"><p:txBody><a:p xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:r><a:t>hi pptx</a:t></a:r></a:p></p:txBody></p:sld>',
+      );
+      await writeFile(join(ws, "b.pptx"), Buffer.from(await pptx.generateAsync({ type: "nodebuffer" })));
+      const p = (await run("doc_read", { path: "b.pptx" }, ws)) as { format: string; text: string };
+      expect(p.format).toBe("pptx");
+      expect(p.text).toContain("hi pptx");
+
+      await writeFile(join(ws, "x.exe"), "MZ bin");
+      await expect(run("doc_read", { path: "x.exe" }, ws)).rejects.toThrow(/暂不支持/);
+      await expect(run("doc_read", { path: "missing.pdf" }, ws)).rejects.toThrow();
+    } finally {
+      await rm(ws, { recursive: true, force: true });
+    }
   });
 });

@@ -14,3 +14,6 @@
  */
 import "./builtin/webFetch";
 import "./builtin/writeMemo";
+import "./builtin/fileList";
+import "./builtin/fileRead";
+import "./builtin/docRead";
