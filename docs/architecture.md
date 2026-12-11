@@ -207,6 +207,10 @@ graph TB
 
 含 shell 的通用命令执行**不在 v1**（办公场景风险/收益不值）。
 
+> **实现状态**：`web_fetch`、`write_memo`（= file_write 的最小实现）、`file_list`、`file_read`、
+> `doc_read`（pdf/docx/xlsx/pptx 本地解析）已实现；`web_search`、`doc_extract`、`doc_transform`、
+> `ask_user` 待实现。
+
 ### 6.2 权限模型
 
 - 每个工具声明：`{ name, risk: "low" | "medium" | "high", capabilities[], sandbox[] }`。
@@ -232,7 +236,10 @@ graph TB
 
 ## 8. 数据与持久化
 
-- **配置**：`~/.agent-platform/config.toml`（模型、provider、mcp servers、默认工作区）。TOML 便于人工编辑；大小写意图清晰。
+- **配置**：`~/.agent-platform/config.toml`（模型、provider、默认工作区）。TOML 便于人工编辑；大小写意图清晰。
+  - **已实现** `[model]` 段：provider / model / base_url / api_key_env（key 永不落盘），
+    可经前端设置页（`config.get`/`config.set`/`config.check`）保存并即时生效；
+    优先级 环境变量 > 配置文件 > 默认值。mcp servers / 默认工作区 待办。
 - **会话**：`~/.agent-platform/sessions/*.db`（bun:sqlite）。
   - langgraph checkpoint 表：**自实现 `BunSqliteCheckpointer`**（实测官方方案不可用，见 §2.2）。
   - 会话索引表（id、标题、created_at、last_active、workspace、消息预览），供左侧会话列表。
@@ -253,7 +260,8 @@ graph TB
 | `run.invoke` | `{ session_id, content }` | 发起一轮 agent 运行 |
 | `run.resume` | `{ session_id, decision }` | 恢复 interrupt（审批/澄清） |
 | `run.cancel` | `{ session_id }` | 中止 |
-| `mcp.list` / `config.get` | | 配置管理 |
+| `config.get` / `config.set` / `config.check` | 设置读写与凭据检查 | 配置管理（model 段已实现） |
+| `mcp.list` | | MCP 配置管理（待实现） |
 
 后端 → 前端（事件流）：
 
@@ -263,7 +271,7 @@ graph TB
 | `state` | 图状态快照 | 会话时间线 |
 | `tool.start` / `tool.end` | 工具名、输入输出摘要 | 工具卡片展开/收起 |
 | `interrupt` | `PendingAction` | 审批抽屉 / 澄清气泡 |
-| `session.updated` | 会话元数据 | 左侧列表刷新 |
+| `session.updated` | 会话元数据 | 左侧列表刷新（预留，当前以 `session.list` 刷新替代） |
 | `error` | 错误信息 | 错误条 |
 
 前端不直接调用 langgraph，只消费该协议；协议稳定后，换任何客户端/壳（比如加一个 CLI）都不用动核心。

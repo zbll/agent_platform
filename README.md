@@ -20,6 +20,7 @@ packages/
 bun install        # 安装全部 workspace 依赖
 bun test           # 运行测试（core 里的图/工具单测）
 bun run core       # 启动 core WS 服务（默认 127.0.0.1:8765，provider=mock 无需 key）
+bun run desktop    # 启动前端 dev server（http://localhost:5173）
 ```
 
 参数走环境变量（见 `apps/core/src/config.ts`）：
@@ -45,6 +46,10 @@ AGENT_API_KEY=sk-xxxx bun run core
 
 同法可指向豆包 / 通义 / Ollama（`provider=ollama` 不需要 key）。
 
+> 也可以不碰环境变量：在前端**设置页**（侧栏底部齿轮）配置 provider / 模型并填入 key，
+> 保存后写入 `~/.agent-platform/config.toml` 并即时生效（key 仅注入本次运行、不入盘；
+> 优先级始终是 环境变量 > 配置文件 > 默认值）。
+
 ### 冒烟脚本
 
 ```bash
@@ -65,4 +70,5 @@ bun script/deepseek-smoke.ts
 - [x] M2 bun:sqlite 持久化 checkpointer + 会话索引（跨重启可恢复）
 - [x] M2 配置文件化（config.toml：provider/模型可经前端设置页保存并即时生效，key 不入盘）
 - [ ] M2 剩余：MCP 集成
-- [ ] M3 桌面壳 + 前端 UI
+- [x] M3 前端 UI 骨架（会话 / 聊天流 / 工具卡片 / 审批抽屉 / 设置页）
+- [ ] M3 剩余：Tauri 桌面壳 + sidecar 打包链路

@@ -6,7 +6,7 @@
 
 类似 Claude Code 的**通用办公 agent 桌面应用**。核心是一个跑在 bun 上的 langgraph agent（`apps/core`），通过本地 WebSocket 对外提供服务；桌面壳（Tauri）尚未搭建。
 
-当前进度：M1/M2 已完成（ReAct 审批循环 + 多 provider + sqlite 持久化），M3 起是桌面壳与前端。
+当前进度：M1/M2 已完成（ReAct 审批循环 + 多 provider + sqlite 持久化 + token/tool 事件 + config.toml 配置化）；M3 前端骨架已建（apps/desktop，React + Vite + shadcn/ui，含设置页），桌面壳（Tauri）未做；MCP、AskUser、免审批未做。
 
 ## 快速命令
 
@@ -15,10 +15,11 @@ bun install
 bun test                  # 全部单测（bun:test，位于 apps/core/test）
 bunx tsc --noEmit -p apps/core/tsconfig.json   # 类型检查
 AGENT_DB_PATH=:memory: bun run core           # 启动 WS 服务（默认 mock provider）
+bun run desktop           # 启动前端 dev server（apps/desktop，默认 5173）
 bun --cwd apps/core script/smoke.mjs             # mock 审批闭环冒烟
 ```
 
-provider 用环境变量配置（无配置文件）：`AGENT_MODEL_PROVIDER`（mock/openai-compatible/anthropic/ollama）、`AGENT_MODEL_NAME`、`AGENT_BASE_URL`、`AGENT_API_KEY`、`AGENT_DB_PATH`。
+provider 默认由环境变量配置（无配置文件）：`AGENT_MODEL_PROVIDER`（mock/openai-compatible/anthropic/ollama）、`AGENT_MODEL_NAME`、`AGENT_BASE_URL`、`AGENT_API_KEY`、`AGENT_DB_PATH`。也可在前端**设置页**保存到 `~/.agent-platform/config.toml`（优先级 环境变量 > 配置文件 > 默认值；key 永不落盘）。
 
 ## 架构核心
 
@@ -29,9 +30,9 @@ provider 用环境变量配置（无配置文件）：`AGENT_MODEL_PROVIDER`（m
 - **状态**（`apps/core/src/agent/state.ts`）：`messages` / `pendingCalls` / `approved` / `meta` / `context`。挂起中的审批**不在 state 里**（interrupt 挂起时节点尚未 return，写不进 checkpoint），一律通过事件传达。
 - **运行时**（`apps/core/src/server/runtime.ts`）：会话生命周期 + 图运行，产出事件流，不依赖传输层。
 - **服务**（`apps/core/src/server/server.ts`）：Bun WebSocket，JSON-RPC 协议（`packages/shared/src/protocol.ts`，zod 校验）：
-  - 客户端 → 服务端：`session.create/list/get`、`tools.list`、`run.invoke`、`run.resume`、`run.cancel`
+  - 客户端 → 服务端：`session.create/list/get`、`tools.list`、`run.invoke`、`run.resume`、`run.cancel`、`config.get`、`config.set`、`config.check`
   - 服务端 → 客户端事件：`token` / `state` / `tool` / `interrupt` / `done` / `error`
-- **工具**（`apps/core/src/tools/registry.ts`）：注册表 + 风险等级。**内置工具副作用注册**需显式 `import "../tools/registerBuiltins"`（在 graph.ts 顶部；测试里也要 import，否则 listTools 为空）。沙箱（`tools/sandbox.ts`）：工作区路径白名单、SSRF 地址黑名单。
+- **工具**（`apps/core/src/tools/registry.ts`）：注册表 + 风险等级。**内置工具副作用注册**需显式 `import "../tools/registerBuiltins"`（在 graph.ts 顶部；测试里也要 import，否则 listTools 为空）。已内置：`web_fetch`、`write_memo`、`file_list`、`file_read`、`doc_read`（pdf/docx/xlsx/pptx 本地解析）。沙箱（`tools/sandbox.ts`）：工作区路径白名单、SSRF 地址黑名单。
 - **持久化**：`apps/core/src/store/checkpointer.ts`（bun:sqlite 自实现 langgraph checkpointer）+ `sessions.ts`（会话索引）/ `db.ts`（打开数据库，支持 `:memory:`）。
 
 ## 关键技术约束（踩过的坑，务必备照执行）
