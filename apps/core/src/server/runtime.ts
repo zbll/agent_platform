@@ -12,8 +12,12 @@ import type {
 
 import { buildGraph } from "../agent/graph";
 import { createChatModel } from "../providers/factory";
-import type { AppConfig } from "../config";
+import { loadConfig, type AppConfig } from "../config";
 import { listToolInfo } from "../tools/registry";
+import { BunSqliteCheckpointer } from "../store/checkpointer";
+import { openDatabase } from "../store/db";
+import { SessionStore } from "../store/sessions";
+import type { Database } from "bun:sqlite";
 
 /** 图 stream 产出的 __interrupt__ 载荷（值格式由 langgraph 序列化）。 */
 interface InterruptPayload {
@@ -21,13 +25,13 @@ interface InterruptPayload {
   resumption?: unknown;
 }
 
-interface Session {
-  meta: SessionMeta;
-  abort?: AbortController;
-}
-
 /** 一次图运行的出口：事件发射器。 */
 export type Emit = (ev: ServerEvent) => void;
+
+export interface AgentRuntimeOptions {
+  /** 覆盖 cfg.dbPath。测试传 ":memory:" 隔离。 */
+  dbPath?: string;
+}
 
 /** 把 langchain BaseMessage 序列化为对外 ChatItem。 */
 export function serializeMessage(m: BaseMessage): ChatItem {
@@ -46,16 +50,28 @@ export function serializeMessage(m: BaseMessage): ChatItem {
 
 /**
  * 运行时：会话生命周期 + 图的运行入口，产出统一事件流。
- * 不依赖任何传输层（WS/stdio/未来 CLI 直接复用）。
+ * 会话/检查点持久化到 bun:sqlite；不依赖任何传输层（WS/stdio/未来 CLI 直接复用）。
  */
 export class AgentRuntime {
-  private model: BaseChatModel;
-  private graph: ReturnType<typeof buildGraph>;
-  private sessions = new Map<string, Session>();
+  private readonly sessions: SessionStore;
+  private readonly graph: ReturnType<typeof buildGraph>;
+  private readonly db: Database;
+  /** 运行中的会话 → 中止控制器（供 cancel 使用）。 */
+  private readonly running = new Map<string, AbortController>();
 
-  constructor(cfg: AppConfig) {
-    this.model = createChatModel(cfg);
-    this.graph = buildGraph(this.model);
+  constructor(
+    private readonly cfg: AppConfig,
+    opts?: AgentRuntimeOptions,
+  ) {
+    this.db = openDatabase(opts?.dbPath ?? cfg.dbPath);
+    this.sessions = new SessionStore(this.db);
+    const model = createChatModel(cfg);
+    this.graph = buildGraph(model, new BunSqliteCheckpointer(this.db));
+  }
+
+  /** 关闭数据库连接（测试/退出时调用）。 */
+  close(): void {
+    this.db.close();
   }
 
   /* ---------------- 会话 ---------------- */
@@ -70,41 +86,29 @@ export class AgentRuntime {
       workspace,
       contextCount: 0,
     };
-    this.sessions.set(meta.id, { meta });
+    this.sessions.upsert(meta);
     return meta;
   }
 
   listSessions(): SessionMeta[] {
-    return [...this.sessions.values()]
-      .map((s) => s.meta)
-      .sort((a, b) => b.lastActiveAt.localeCompare(a.lastActiveAt));
+    return this.sessions.list();
   }
 
-  private mustGetSession(sessionId: string): Session {
-    const s = this.sessions.get(sessionId);
-    if (!s) throw new Error(`会话不存在: ${sessionId}`);
-    return s;
-  }
-
-  /** 最近挂起的审批（跑失败/未挂起时为 undefined）。 */
-  async pendingAction(sessionId: string): Promise<PendingAction | undefined> {
-    const gs = await this.graph.getState({ configurable: { thread_id: sessionId } });
-    return gs.values.pendingAction as PendingAction | undefined;
-  }
-
-  async messages(sessionId: string): Promise<ChatItem[]> {
-    const gs = await this.graph.getState({ configurable: { thread_id: sessionId } });
-    const meta = this.mustGetSession(sessionId).meta;
-    meta.contextCount = gs.values.messages.length;
-    return (gs.values.messages as BaseMessage[]).map(serializeMessage);
-  }
-
-  meta(sessionId: string): SessionMeta {
-    return this.mustGetSession(sessionId).meta;
+  /** 会话不存在时抛出，由上层转为错误响应。 */
+  private mustGet(sessionId: string): SessionMeta {
+    const meta = this.sessions.get(sessionId);
+    if (!meta) throw new Error(`会话不存在: ${sessionId}`);
+    return meta;
   }
 
   async sessionState(sessionId: string): Promise<{ meta: SessionMeta; messages: ChatItem[] }> {
-    return { meta: this.meta(sessionId), messages: await this.messages(sessionId) };
+    return { meta: this.mustGet(sessionId), messages: await this.messages(sessionId) };
+  }
+
+  /** 会话消息列表（便捷方法）。 */
+  async messages(sessionId: string): Promise<ChatItem[]> {
+    const gs = await this.graph.getState({ configurable: { thread_id: sessionId } });
+    return (gs.values.messages as BaseMessage[]).map(serializeMessage);
   }
 
   /* ---------------- 运行 ---------------- */
@@ -115,19 +119,17 @@ export class AgentRuntime {
    */
   private async *runGraph(
     sessionId: string,
-    input:
-      | { messages: BaseMessage[]; context: { workspace?: string } }
-      | Command,
+    input: { messages: BaseMessage[]; context: { workspace?: string } } | Command,
     emit: Emit,
   ): AsyncGenerator<void> {
-    const session = this.mustGetSession(sessionId);
-    session.abort = new AbortController();
+    const controller = new AbortController();
+    this.running.set(sessionId, controller);
     try {
       // langgraph 1.x 的 Command 泛型携带节点名方案，stream 输入需要与之对齐；
       // 这里 resume 内容已由上层按协议校验，直接按图输入处理。
       const stream = await this.graph.stream(input as never, {
         configurable: { thread_id: sessionId },
-        signal: session.abort.signal,
+        signal: controller.signal,
       });
       for await (const step of stream) {
         const key = Object.keys(step)[0];
@@ -148,20 +150,19 @@ export class AgentRuntime {
         emit({ kind: "error", sessionId, error: err instanceof Error ? err.message : String(err) });
       }
     } finally {
-      session.abort = undefined;
+      this.running.delete(sessionId);
     }
   }
 
   /** 发起一轮：插入用户消息并跑图直到结束或挂起。 */
   async invoke(sessionId: string, content: string, emit: Emit): Promise<{ finished: boolean }> {
-    const s = this.mustGetSession(sessionId);
-    s.meta.lastActiveAt = new Date().toISOString();
-    const workspace = s.meta.workspace;
+    const meta = this.mustGet(sessionId);
+    meta.lastActiveAt = new Date().toISOString();
+    this.sessions.touch(sessionId);
     const input = {
       messages: [new HumanMessage(content)],
-      context: { workspace },
+      context: { workspace: meta.workspace },
     };
-    // 预算略过第一轮 done 占位
     let interrupted = false;
     for await (const _ of this.runGraph(sessionId, input, emit)) {
       interrupted = true;
@@ -184,10 +185,13 @@ export class AgentRuntime {
     return { finished: !interrupted };
   }
 
-  /** 中止当前运行（通过 AbortController）。 */
+  /** 中止当前运行。 */
   cancel(sessionId: string): void {
-    const s = this.sessions.get(sessionId);
-    s?.abort?.abort();
+    this.running.get(sessionId)?.abort();
+  }
+
+  cfgOf(): AppConfig {
+    return this.cfg;
   }
 
   toolsInfo() {
@@ -198,3 +202,5 @@ export class AgentRuntime {
 function isAbortError(err: unknown): boolean {
   return err instanceof Error && err.name === "AbortError";
 }
+
+export { loadConfig };

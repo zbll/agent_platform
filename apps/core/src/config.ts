@@ -14,7 +14,12 @@ export interface AppConfig {
   /** WS 服务监听地址。 */
   host: string;
   port: number;
+  /** 核心数据库路径（会话 + checkpoint）。 */
+  dbPath: string;
 }
+
+/** 默认数据库位置：~/.agent-platform/agent.db */
+export const DEFAULT_DB_PATH = "~/.agent-platform/agent.db";
 
 /** 读环境变量并给出默认值。 */
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
@@ -26,8 +31,9 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     provider: env.AGENT_MODEL_PROVIDER ?? "mock",
     model: env.AGENT_MODEL_NAME ?? "mock-default",
     baseUrl: env.AGENT_BASE_URL,
-    apiKeyEnvName: env.AGENT_API_KEY_ENV,
+    apiKeyEnvName: env.AGENT_API_KEY_ENV ?? "AGENT_API_KEY",
     host: env.AGENT_HOST ?? "127.0.0.1",
     port,
+    dbPath: env.AGENT_DB_PATH ?? DEFAULT_DB_PATH,
   };
 }

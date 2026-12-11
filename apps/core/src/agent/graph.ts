@@ -2,6 +2,7 @@ import { AIMessage, ToolMessage, type BaseMessage, type ToolCall } from "@langch
 import type { BaseChatModel } from "@langchain/core/language_models/chat_models";
 import type { Runnable } from "@langchain/core/runnables";
 import { END, interrupt, MemorySaver, START, StateGraph } from "@langchain/langgraph";
+import type { BaseCheckpointSaver } from "@langchain/langgraph-checkpoint";
 import type { AgentMeta, ApprovalDecision, PendingAction } from "@agent-platform/shared";
 
 import { AgentState, type AgentStateType } from "./state";
@@ -80,7 +81,6 @@ async function approvalNode(s: AgentStateType): Promise<Partial<AgentStateType>>
   }));
 
   return {
-    pendingAction, // 供外部读最近一次挂起内容
     approved: approved.length ? approved : undefined,
     pendingCalls: undefined, // 已消费
     messages: deniedMessages,
@@ -147,8 +147,8 @@ async function executeToolsNode(s: AgentStateType): Promise<Partial<AgentStateTy
   return { messages: toolMessages, meta, approved: undefined };
 }
 
-/** 构建并编译图。每次启动一个实例即可（MemorySaver 内部按 thread_id 隔离会话）。 */
-export function buildGraph(model: BaseChatModel) {
+/** 构建并编译图。checkpointer 缺省时用内存版（测试/临时场景）。 */
+export function buildGraph(model: BaseChatModel, checkpointer?: BaseCheckpointSaver) {
   // 把注册表里所有工具的 schema 绑给模型。mock 不校验；真实模型据此声明工具。
   // bindTools 在部分模型上可能未实现，未实现时回退到不带工具的原始模型。
   const tools = listTools().map((t) => ({
@@ -176,7 +176,7 @@ export function buildGraph(model: BaseChatModel) {
       s.approved && s.approved.length > 0 ? "execute_tools" : "agent",
     )
     .addEdge("execute_tools", "agent")
-    .compile({ checkpointer: new MemorySaver() });
+    .compile({ checkpointer: checkpointer ?? new MemorySaver() });
 
   return graph;
 }

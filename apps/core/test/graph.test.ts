@@ -11,7 +11,7 @@ describe("ReAct 图审批闭环（mock 模型）", () => {
   it("挂起 → 批准 → 工具写入工作区文件", async () => {
     const wsDir = await mkdtemp(join(tmpdir(), "agent-platform-test-"));
     try {
-      const rt = new AgentRuntime({ ...loadConfig(), provider: "mock" });
+      const rt = new AgentRuntime({ ...loadConfig(), provider: "mock" }, { dbPath: ":memory:" });
       const session = rt.createSession(wsDir);
 
       // 第一轮：mock 模型对「记录」回复产生 write_memo 工具调用 → 挂起等审批
@@ -50,7 +50,7 @@ describe("ReAct 图审批闭环（mock 模型）", () => {
   it("挂起 → 全部拒绝 → 不执行工具，agent 收到拒绝并收尾", async () => {
     const wsDir = await mkdtemp(join(tmpdir(), "agent-platform-test-"));
     try {
-      const rt = new AgentRuntime({ ...loadConfig(), provider: "mock" });
+      const rt = new AgentRuntime({ ...loadConfig(), provider: "mock" }, { dbPath: ":memory:" });
       const session = rt.createSession(wsDir);
 
       const events: ServerEvent[] = [];

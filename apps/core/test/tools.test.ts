@@ -1,6 +1,8 @@
 import { describe, expect, it } from "bun:test";
 import { assertPublicUrl, resolveInWorkspace } from "../src/tools/sandbox";
 import { getTool, listTools } from "../src/tools/registry";
+// 副作用导入：注册内置工具
+import "../src/tools/registerBuiltins";
 
 describe("sandbox 边界", () => {
   it("拒绝内网/回环/链路本地地址", () => {

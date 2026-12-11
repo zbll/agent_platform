@@ -1,17 +1,16 @@
 import { Annotation, messagesStateReducer } from "@langchain/langgraph";
 import type { BaseMessage, ToolCall } from "@langchain/core/messages";
-import type { AgentMeta, PendingAction } from "@agent-platform/shared";
+import type { AgentMeta } from "@agent-platform/shared";
 
 /**
  * 图状态（设计文档 §4.2）。
- * messages 存对话流，元通道(meta)记结构化日志，审批相关的通道均为覆盖语义。
+ * messages 存对话流，元通道(meta)记结构化日志，审批相关通道均为覆盖语义。
+ * 注意：挂起中的审批信息不放在 state 里——interrupt() 挂起时节点尚未 return，
+ * 该步的 writes 写不进 checkpoint，审批内容由 __interrupt__ 事件直接传达。
  */
 export const AgentState = Annotation.Root({
   /** 对话消息（增量合并）。 */
   messages: Annotation<BaseMessage[]>({ reducer: messagesStateReducer }),
-
-  /** 上一轮挂起的审批动作（给外部查询用，每轮覆盖）。 */
-  pendingAction: Annotation<PendingAction | undefined>({ reducer: (_prev, next) => next }),
 
   /** agent 节点产出、等审批的 tool_calls。 */
   pendingCalls: Annotation<ToolCall[] | undefined>({ reducer: (_prev, next) => next }),

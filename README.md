@@ -19,18 +19,48 @@ packages/
 ```bash
 bun install        # 安装全部 workspace 依赖
 bun test           # 运行测试（core 里的图/工具单测）
-bun run core       # 启动 core WS 服务（默认 127.0.0.1:8765）
+bun run core       # 启动 core WS 服务（默认 127.0.0.1:8765，provider=mock 无需 key）
 ```
 
-参数走环境变量：`AGENT_MODEL_PROVIDER`（骨架内置 `mock`）、`AGENT_PORT` 等，见
-`apps/core/src/config.ts`。
+参数走环境变量（见 `apps/core/src/config.ts`）：
 
-## M1 里程碑（当前）
+| 变量 | 默认 | 说明 |
+|---|---|---|
+| `AGENT_MODEL_PROVIDER` | `mock` | `mock` / `openai-compatible` / `anthropic` / `ollama` |
+| `AGENT_MODEL_NAME` | `mock-default` | 模型名（如 `deepseek-chat`） |
+| `AGENT_BASE_URL` | 无 | OpenAI 兼容端点等 baseURL |
+| `AGENT_API_KEY` | 无 | API key（也可用 `AGENT_API_KEY_ENV` 指定其他变量名） |
+| `AGENT_DB_PATH` | `~/.agent-platform/agent.db` | 会话与 checkpoint 持久化路径 |
+| `AGENT_HOST` / `AGENT_PORT` | `127.0.0.1` / `8765` | WS 服务监听地址 |
 
-- [x] workspace + shared 协议
-- [x] langgraph ReAct 图：agent → 审批 → 执行工具 循环
-- [x] mock 模型（无需 key，可触发工具调用，用于验证闭环）
-- [x] WebSocket JSON-RPC 服务：会话 / 发起 / 审批恢复
-- [ ] 真实 provider 接入（M2）
-- [ ] bun:sqlite 持久化 checkpointer（M2）
-- [ ] 桌面壳 + 前端 UI（M3）
+### 接入 DeepSeek（OpenAI 兼容端点）
+
+```bash
+AGENT_MODEL_PROVIDER=openai-compatible \
+AGENT_MODEL_NAME=deepseek-chat \
+AGENT_BASE_URL=https://api.deepseek.com \
+AGENT_API_KEY=sk-xxxx bun run core
+```
+
+同法可指向豆包 / 通义 / Ollama（`provider=ollama` 不需要 key）。
+
+### 冒烟脚本
+
+```bash
+# mock 闭环（无需网络）
+bun script/smoke.mjs
+# 真实 provider 端到端（需要上面的环境变量）
+AGENT_MODEL_PROVIDER=openai-compatible AGENT_MODEL_NAME=deepseek-chat \
+AGENT_BASE_URL=https://api.deepseek.com AGENT_API_KEY=sk-xxxx \
+bun script/deepseek-smoke.ts
+```
+
+## 里程碑
+
+- [x] M1 workspace + shared 协议
+- [x] M1 langgraph ReAct 图：agent → 审批(interrupt) → 执行工具 循环
+- [x] M1 WebSocket JSON-RPC 服务：会话 / 发起 / 审批恢复
+- [x] M2 真实 provider 接入（OpenAI 兼容已用 DeepSeek 验证；anthropic / ollama 已实现待验）
+- [x] M2 bun:sqlite 持久化 checkpointer + 会话索引（跨重启可恢复）
+- [ ] M2 剩余：MCP 集成、配置文件化（config.toml）
+- [ ] M3 桌面壳 + 前端 UI
