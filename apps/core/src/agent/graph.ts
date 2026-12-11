@@ -1,6 +1,12 @@
-import { AIMessage, ToolMessage, type BaseMessage, type ToolCall } from "@langchain/core/messages";
+import {
+  AIMessage,
+  ToolMessage,
+  type AIMessageChunk,
+  type BaseMessage,
+  type ToolCall,
+} from "@langchain/core/messages";
 import type { BaseChatModel } from "@langchain/core/language_models/chat_models";
-import type { Runnable } from "@langchain/core/runnables";
+import type { Runnable, RunnableConfig } from "@langchain/core/runnables";
 import { END, interrupt, MemorySaver, START, StateGraph } from "@langchain/langgraph";
 import type { BaseCheckpointSaver } from "@langchain/langgraph-checkpoint";
 import type { AgentMeta, ApprovalDecision, PendingAction } from "@agent-platform/shared";
@@ -21,10 +27,37 @@ import "../tools/registerBuiltins";
  * approve 节点用 interrupt() 挂起，由外部（server 层）带着用户决策 resume。
  */
 
+/**
+ * 模型流式输出的 token 增量经 langgraph config 逐 run 传给 agent 节点，
+ * 保证多会话/多连接的 token 各自归位、互不串扰。对应包内协议 token 事件。
+ * 不放进 state：token 是传输层体验，不属于图状态快照。
+ */
+export const TOKEN_SINK_KEY = "agentPlatformTokenSink";
+type TokenSink = (text: string) => void;
+
+function tokenSinkOf(config: RunnableConfig): TokenSink | undefined {
+  return config.configurable?.[TOKEN_SINK_KEY] as TokenSink | undefined;
+}
+
 /** agent 节点：让模型基于历史消息生成回复或工具调用。 */
 function makeAgentNode(boundLl: Runnable<BaseMessage[], AIMessage>) {
-  return async (s: AgentStateType) => {
-    const response = (await boundLl.invoke([...s.messages])) as AIMessage;
+  return async (s: AgentStateType, config: RunnableConfig) => {
+    // 走流式接口：增量文本经 config 里的 token sink 逐段发出（对应协议 token 事件，前端"流式打字"），
+    // chunk 聚合为完整回复，与最终存入消息的内容保持一致。
+    const sink = tokenSinkOf(config);
+    const chunks: unknown[] = [];
+    const stream = await boundLl.stream([...s.messages]);
+    for await (const raw of stream) {
+      chunks.push(raw);
+      const content = (raw as AIMessageChunk).content;
+      const text = typeof content === "string" ? content : "";
+      if (text) sink?.(text);
+    }
+    // AIMessageChunk.concat 即 langchain 的 chunk 归并（与 concatenate 同源），
+    // 同时聚合文本与 tool_calls/toolCallChunks。
+    const response = chunks.length
+      ? ((chunks as AIMessageChunk[]).reduce((acc, c) => acc.concat(c)) as unknown as AIMessage)
+      : ((await boundLl.invoke([...s.messages])) as AIMessage);
     const toolCalls: ToolCall[] = response.tool_calls ?? [];
     return {
       messages: [response],

@@ -79,3 +79,42 @@ describe("ReAct 图审批闭环（mock 模型）", () => {
     }
   });
 });
+
+describe("流式 token 事件", () => {
+  it("普通答复按块发出 token，拼接后等于最终内容", async () => {
+    const rt = new AgentRuntime({ ...loadConfig(), provider: "mock" }, { dbPath: ":memory:" });
+    const session = rt.createSession();
+
+    const events: ServerEvent[] = [];
+    const outcome = await rt.invoke(session.id, "你好", (ev) => events.push(ev));
+    expect(outcome.finished).toBe(true);
+
+    const tokens = events
+      .filter((e): e is Extract<ServerEvent, { kind: "token" }> => e.kind === "token")
+      .map((e) => e.text);
+    expect(tokens.length).toBeGreaterThan(0);
+
+    // 流式片段拼起来必须等于最终落库的 assistant 内容
+    const msgs = await rt.messages(session.id);
+    const lastAssistant = [...msgs].reverse().find((m) => m.role === "assistant");
+    expect(lastAssistant).toBeDefined();
+    expect(tokens.join("")).toBe(lastAssistant!.content);
+    expect(events.some((e) => e.kind === "done")).toBe(true);
+  });
+
+  it("工具调用步骤本身不产出 token，审批后的答复才流式输出", async () => {
+    const rt = new AgentRuntime({ ...loadConfig(), provider: "mock" }, { dbPath: ":memory:" });
+    const session = rt.createSession();
+
+    const events: ServerEvent[] = [];
+    await rt.invoke(session.id, "帮我记录一下", (ev) => events.push(ev));
+    // 第一轮：agent 只产生 tool_calls（mock 不吐文字），不应有 token 事件
+    expect(events.some((e) => e.kind === "token")).toBe(false);
+
+    const events2: ServerEvent[] = [];
+    const resumed = await rt.resume(session.id, { allows: [] }, (ev) => events2.push(ev));
+    expect(resumed.finished).toBe(true);
+    // 第二轮：agent 看到拒绝结果后文字答复，流式输出 token
+    expect(events2.some((e) => e.kind === "token")).toBe(true);
+  });
+});

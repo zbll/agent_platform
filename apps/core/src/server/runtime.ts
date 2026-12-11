@@ -10,7 +10,7 @@ import type {
   SessionMeta,
 } from "@agent-platform/shared";
 
-import { buildGraph } from "../agent/graph";
+import { buildGraph, TOKEN_SINK_KEY } from "../agent/graph";
 import { createChatModel } from "../providers/factory";
 import { loadConfig, type AppConfig } from "../config";
 import { listToolInfo } from "../tools/registry";
@@ -127,8 +127,10 @@ export class AgentRuntime {
     try {
       // langgraph 1.x 的 Command 泛型携带节点名方案，stream 输入需要与之对齐；
       // 这里 resume 内容已由上层按协议校验，直接按图输入处理。
+      // token sink 随 emit 一起逐 run 传入 config：agent 节点流式输出转成 token 事件。
+      const sink = (text: string) => emit({ kind: "token", sessionId, text });
       const stream = await this.graph.stream(input as never, {
-        configurable: { thread_id: sessionId },
+        configurable: { thread_id: sessionId, [TOKEN_SINK_KEY]: sink },
         signal: controller.signal,
       });
       for await (const step of stream) {
