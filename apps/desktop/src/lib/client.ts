@@ -1,0 +1,136 @@
+import type { ApprovalDecision, ServerEvent, SessionMeta } from "@agent-platform/shared";
+
+/**
+ * WS 协议客户端：core 的 JSON-RPC 请求/响应 + 事件流，封装成 Promise API。
+ *
+ * 用法：
+ * ```ts
+ * const client = new AgentClient({ url: "ws://127.0.0.1:8765", onEvent: (ev) => … });
+ * await client.connect();
+ * const session = await client.createSession();
+ * await client.invoke(session.id, "你好");
+ * ```
+ *
+ * 约定与 core 一致：
+ * - 请求带自增 `id`，响应按 id 匹配 resolve/reject；
+ * - 事件消息不带 `id`，统一交给 `onEvent`（token/tool/interrupt/done/error…）。
+ */
+
+/** 请求回包（响应消息与事件消息共用解析，靠 `id` 是否存在区分）。 */
+interface WireMessage {
+  id?: number | string;
+  ok?: boolean;
+  result?: unknown;
+  error?: string;
+}
+
+export interface AgentClientOptions {
+  /** core WS 地址，默认 `ws://127.0.0.1:8765`。 */
+  url?: string;
+  /** 事件回调：收到任意 ServerEvent 时调用。 */
+  onEvent?: (ev: ServerEvent) => void;
+}
+
+export class AgentClient {
+  private ws: WebSocket | null = null;
+  private seq = 0;
+  private readonly url: string;
+  onEvent?: (ev: ServerEvent) => void;
+  private readonly pending = new Map<number, { resolve: (r: unknown) => void; reject: (e: Error) => void }>();
+
+  constructor(opts: AgentClientOptions = {}) {
+    this.url = opts.url ?? "ws://127.0.0.1:8765";
+    this.onEvent = opts.onEvent;
+  }
+
+  /** 当前连接是否已打开。 */
+  get connected(): boolean {
+    return this.ws?.readyState === WebSocket.OPEN;
+  }
+
+  /**
+   * 建立连接（已连接时为幂等 no-op）。
+   * @throws 握手失败或连接被拒时 reject。
+   */
+  connect(): Promise<void> {
+    if (this.connected) return Promise.resolve();
+    return new Promise((resolve, reject) => {
+      const ws = new WebSocket(this.url);
+      this.ws = ws;
+      ws.onopen = () => resolve();
+      ws.onerror = () => reject(new Error(`连接失败: ${this.url}`));
+      ws.onmessage = (e) => this.handleMessage(e.data as string);
+      ws.onclose = () => {
+        this.failAll(new Error("连接已断开"));
+        this.ws = null;
+      };
+    });
+  }
+
+  close(): void {
+    this.ws?.close();
+    this.ws = null;
+  }
+
+  /* ---------------- 协议方法 ---------------- */
+
+  createSession(workspace?: string): Promise<SessionMeta> {
+    return this.request("session.create", { workspace }) as Promise<SessionMeta>;
+  }
+
+  listSessions(): Promise<SessionMeta[]> {
+    return this.request("session.list") as Promise<SessionMeta[]>;
+  }
+
+  /** 取会话消息回放（ChatItem[]）。 */
+  getSession(sessionId: string): Promise<unknown> {
+    return this.request("session.get", { sessionId });
+  }
+
+  /** 发起一轮运行，返回后可能挂起在审批点（result.interrupted === "pending"）。 */
+  invoke(sessionId: string, content: string): Promise<{ interrupted: unknown }> {
+    return this.request("run.invoke", { sessionId, content }) as Promise<{ interrupted: unknown }>;
+  }
+
+  /** 恢复挂起的审批。 */
+  resume(sessionId: string, decision: ApprovalDecision): Promise<{ interrupted: unknown }> {
+    return this.request("run.resume", {
+      sessionId,
+      action: "approve",
+      decision,
+    }) as Promise<{ interrupted: unknown }>;
+  }
+
+  cancel(sessionId: string): Promise<null> {
+    return this.request("run.cancel", { sessionId }) as Promise<null>;
+  }
+
+  /* ---------------- 内部实现 ---------------- */
+
+  /** 发一条带 id 的请求，按 id 匹配响应。 */
+  private request(method: string, params?: Record<string, unknown>): Promise<unknown> {
+    return new Promise((resolve, reject) => {
+      const id = ++this.seq;
+      this.pending.set(id, { resolve, reject });
+      this.ws?.send(JSON.stringify({ id, method, params }));
+    });
+  }
+
+  private handleMessage(raw: string): void {
+    const msg = JSON.parse(raw) as WireMessage & ServerEvent;
+    if (msg.id !== undefined) {
+      const id = Number(msg.id); // 我们发送的 id 恒为自增数字，服务端原样带回
+      const waiter = this.pending.get(id);
+      if (!waiter) return;
+      this.pending.delete(id);
+      msg.ok ? waiter.resolve(msg.result) : waiter.reject(new Error(msg.error ?? "未知错误"));
+      return;
+    }
+    this.onEvent?.(msg as ServerEvent);
+  }
+
+  private failAll(err: Error): void {
+    for (const p of this.pending.values()) p.reject(err);
+    this.pending.clear();
+  }
+}

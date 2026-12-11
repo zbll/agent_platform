@@ -1,0 +1,279 @@
+import { useCallback, useEffect, useReducer, useRef } from "react";
+import type { ApprovalDecision, ChatItem, PendingAction, ServerEvent, SessionMeta } from "@agent-platform/shared";
+import { AgentClient } from "@/lib/client";
+
+/** 前端展示用消息（在 ChatItem 基础上补 id / 时间戳）。 */
+export interface UiMessage extends ChatItem {
+  id: string;
+  ts: string;
+}
+
+/** 工具生命周期日志（tool 事件渲染用）。 */
+export interface ToolLogEntry {
+  id: string;
+  kind: "start" | "end";
+  name: string;
+  summary: string;
+  ok?: boolean;
+}
+
+export type ConnectionState = "connecting" | "connected" | "disconnected";
+
+interface AgentState {
+  conn: ConnectionState;
+  sessions: SessionMeta[];
+  activeId: string | null;
+  messages: UiMessage[];
+  liveText: string;
+  pendingAction: PendingAction | null;
+  tools: ToolLogEntry[];
+  running: boolean;
+  error: string | null;
+}
+
+type Action =
+  | { type: "conn"; conn: ConnectionState }
+  | { type: "sessions"; sessions: SessionMeta[] }
+  | { type: "active"; activeId: string; messages: UiMessage[]; tools: [] }
+  | { type: "messages"; messages: UiMessage[] }
+  | { type: "user"; message: UiMessage }
+  | { type: "token"; text: string }
+  | { type: "done" }
+  | { type: "interrupt"; action: PendingAction }
+  | { type: "clearpending" }
+  | { type: "tool"; entry: ToolLogEntry }
+  | { type: "running"; running: boolean }
+  | { type: "error"; error: string | null };
+
+const uid = () => (crypto?.randomUUID?.() ?? Math.random().toString(36).slice(2));
+
+function reducer(s: AgentState, a: Action): AgentState {
+  switch (a.type) {
+    case "conn":
+      return { ...s, conn: a.conn };
+    case "sessions":
+      return { ...s, sessions: a.sessions };
+    case "active":
+      return { ...s, activeId: a.activeId, messages: a.messages, tools: a.tools, liveText: "", error: null };
+    case "messages":
+      // 用服务端权威列表整体替换（含工具结果等图内注入的 tool 消息）。
+      return { ...s, messages: a.messages, liveText: "" };
+    case "user":
+      return { ...s, messages: [...s.messages, a.message] };
+    case "token":
+      return { ...s, liveText: s.liveText + a.text };
+    case "done": {
+      // 流式结束：缓冲区（此前 token 已逐段入队）固化成一个 assistant 消息。
+      // 没有产出文本（如仅工具调用步骤）则忽略。
+      const text = s.liveText;
+      return text
+        ? {
+            ...s,
+            running: false,
+            liveText: "",
+            messages: [...s.messages, { role: "assistant", content: text, id: uid(), ts: new Date().toISOString() }],
+          }
+        : { ...s, running: false };
+    }
+    case "interrupt":
+      return { ...s, pendingAction: a.action, running: false };
+    case "clearpending":
+      return { ...s, pendingAction: null };
+    case "tool":
+      return { ...s, tools: [...s.tools, a.entry] };
+    case "running":
+      return { ...s, running: a.running };
+    case "error":
+      return { ...s, error: a.error };
+  }
+}
+
+const initial: AgentState = {
+  conn: "connecting",
+  sessions: [],
+  activeId: null,
+  messages: [],
+  liveText: "",
+  pendingAction: null,
+  tools: [],
+  running: false,
+  error: null,
+};
+
+/**
+ * 前端 agent 运行时：连接 core WS，管理会话与当前会话的前端状态。
+ *
+ * 消费方 API：
+ * - `send(content)` 发一轮消息；`decide(allows)` 响应审批；`cancelRun()` 中止；
+ * - `createSession()` / `switchSession(id)` 会话管理；
+ * - token 流式追加、interrupt、tool 日志等事件副作用自动落到状态里。
+ */
+export function useAgent() {
+  const [state, dispatch] = useReducer(reducer, initial);
+  // client 组件级复用；StrictMode 双挂载时以 close/重连保证只有一条连接。
+  const clientRef = useRef<AgentClient | null>(null);
+  // activeId 走 ref：事件回调在首次 effect 里创建（空依赖），必须读最新值做会话过滤。
+  const activeIdRef = useRef<string | null>(null);
+  useEffect(() => {
+    activeIdRef.current = state.activeId;
+  }, [state.activeId]);
+
+  useEffect(() => {
+    const client = (clientRef.current ??= new AgentClient());
+    client.onEvent = (ev: ServerEvent) => {
+      // 只处理当前激活会话的事件（会话级元数据事件除外）。
+      const active = activeIdRef.current;
+      if (active && ev.sessionId !== active) return;
+      switch (ev.kind) {
+        case "token":
+          dispatch({ type: "token", text: ev.text });
+          break;
+        case "tool":
+          dispatch({
+            type: "tool",
+            entry: {
+              id: ev.payload.callId,
+              kind: ev.payload.kind,
+              name: ev.payload.name,
+              summary: ev.payload.summary,
+              ok: ev.payload.kind === "end" ? ev.payload.ok : undefined,
+            },
+          });
+          break;
+        case "interrupt":
+          dispatch({ type: "interrupt", action: ev.action });
+          break;
+        case "done":
+          // liveText 固化在 reducer 内完成（保证 token 先于 done 入队），
+          // 之后从 core 拉取权威消息列表整体同步（把工具结果等 tool 消息补进来）。
+          dispatch({ type: "done" });
+          {
+            const active = activeIdRef.current;
+            if (active) {
+              client
+                .getSession(active)
+                .then((msgs) => {
+                  if (cancelled) return;
+                  dispatch({
+                    type: "messages",
+                    messages: (msgs as ChatItem[]).map((m) => ({
+                      ...m,
+                      id: uid(),
+                      ts: new Date().toISOString(),
+                    })),
+                  });
+                })
+                .catch(() => undefined);
+            }
+          }
+          break;
+        case "error":
+          dispatch({ type: "error", error: ev.error });
+          dispatch({ type: "running", running: false });
+          break;
+        default:
+          break;
+      }
+    };
+
+    let cancelled = false;
+    dispatch({ type: "conn", conn: "connecting" });
+    client
+      .connect()
+      .then(async () => {
+        if (cancelled) return;
+        dispatch({ type: "conn", conn: "connected" });
+        const sessions = await client.listSessions();
+        if (cancelled) return;
+        dispatch({ type: "sessions", sessions });
+      })
+      .catch(() => {
+        if (!cancelled) dispatch({ type: "conn", conn: "disconnected" });
+      });
+
+    return () => {
+      cancelled = true;
+      client.close();
+      clientRef.current = null;
+    };
+  }, []);
+
+  /** 发起一轮：乐观插入用户消息 → 调 core 运行（结果异步经事件回流）。 */
+  const send = useCallback(
+    async (content: string) => {
+      const client = clientRef.current;
+      if (!client || !state.activeId) return;
+      dispatch({ type: "user", message: { role: "user", content, id: uid(), ts: new Date().toISOString() } });
+      dispatch({ type: "running", running: true });
+      dispatch({ type: "error", error: null });
+      try {
+        await client.invoke(state.activeId, content);
+      } catch (err) {
+        dispatch({ type: "error", error: err instanceof Error ? err.message : String(err) });
+        dispatch({ type: "running", running: false });
+      }
+    },
+    [state.activeId],
+  );
+
+  /** 响应审批（core 语义：放行集合之外的调用一律拒绝）。 */
+  const decide = useCallback(
+    async (allows: string[]) => {
+      const client = clientRef.current;
+      if (!client || !state.activeId || !state.pendingAction) return;
+      dispatch({ type: "clearpending" });
+      dispatch({ type: "running", running: true });
+      await client.resume(state.activeId, { allows });
+    },
+    [state.activeId, state.pendingAction],
+  );
+
+  const cancelRun = useCallback(async () => {
+    const client = clientRef.current;
+    if (client && state.activeId) {
+      await client.cancel(state.activeId);
+      dispatch({ type: "running", running: false });
+    }
+  }, [state.activeId]);
+
+  const createSession = useCallback(
+    async (workspace?: string) => {
+      const client = clientRef.current;
+      if (!client) return null;
+      const meta = await client.createSession(workspace);
+      dispatch({ type: "sessions", sessions: [meta, ...state.sessions] });
+      dispatch({ type: "active", activeId: meta.id, messages: [], tools: [] });
+      return meta;
+    },
+    [state.sessions],
+  );
+
+  const switchSession = useCallback(
+    async (id: string) => {
+      const client = clientRef.current;
+      if (!client || id === state.activeId) return;
+      try {
+        const messages = (await client.getSession(id)) as ChatItem[];
+        dispatch({
+          type: "active",
+          activeId: id,
+          messages: messages.map((m) => ({ ...m, id: uid(), ts: new Date().toISOString() })),
+          tools: [],
+        });
+        dispatch({ type: "running", running: false });
+      } catch (err) {
+        dispatch({ type: "error", error: err instanceof Error ? err.message : String(err) });
+      }
+    },
+    [state.activeId],
+  );
+
+  return {
+    ...state,
+    send,
+    decide,
+    cancelRun,
+    createSession,
+    switchSession,
+  };
+}

@@ -5,6 +5,7 @@
   "workspaces": ["apps/*", "packages/*"],
   "scripts": {
     "core": "bun run --cwd apps/core start",
+    "desktop": "bun run --cwd apps/desktop dev",
     "test": "bun test"
   },
   "devDependencies": {
