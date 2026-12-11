@@ -177,22 +177,45 @@ export function useAgent() {
     };
 
     let cancelled = false;
-    dispatch({ type: "conn", conn: "connecting" });
-    client
-      .connect()
-      .then(async () => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+
+    /** 拉取会话列表刷新侧栏（重连后标题/排序可能已更新）。 */
+    const refreshSessions = async () => {
+      try {
+        const sessions = await client.listSessions();
+        if (!cancelled) dispatch({ type: "sessions", sessions });
+      } catch {
+        // 断连抛错交给 connect 循环处理
+      }
+    };
+
+    /** 连接：失败或断开后 3s 自动重试，直至组件卸载。 */
+    const connect = async () => {
+      if (cancelled) return;
+      dispatch({ type: "conn", conn: "connecting" });
+      try {
+        await client.connect();
         if (cancelled) return;
         dispatch({ type: "conn", conn: "connected" });
-        const sessions = await client.listSessions();
+        await refreshSessions();
+      } catch {
         if (cancelled) return;
-        dispatch({ type: "sessions", sessions });
-      })
-      .catch(() => {
-        if (!cancelled) dispatch({ type: "conn", conn: "disconnected" });
-      });
+        dispatch({ type: "conn", conn: "disconnected" });
+        timer = setTimeout(connect, 3000);
+      }
+    };
+
+    client.onclose = () => {
+      if (cancelled) return;
+      dispatch({ type: "conn", conn: "disconnected" });
+      timer = setTimeout(connect, 3000);
+    };
+
+    void connect();
 
     return () => {
       cancelled = true;
+      if (timer) clearTimeout(timer);
       client.close();
       clientRef.current = null;
     };
@@ -208,6 +231,9 @@ export function useAgent() {
       dispatch({ type: "error", error: null });
       try {
         await client.invoke(state.activeId, content);
+        // 首条消息可能已更新会话标题，拉一次侧栏列表
+        const sessions = await client.listSessions();
+        dispatch({ type: "sessions", sessions });
       } catch (err) {
         dispatch({ type: "error", error: err instanceof Error ? err.message : String(err) });
         dispatch({ type: "running", running: false });

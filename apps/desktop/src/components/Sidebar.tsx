@@ -1,6 +1,16 @@
+import { useState } from "react";
 import { MessageSquare, Plus } from "lucide-react";
 import type { SessionMeta } from "@agent-platform/shared";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
 import type { ConnectionState } from "@/hooks/useAgent";
 
@@ -8,7 +18,7 @@ interface SidebarProps {
   sessions: SessionMeta[];
   activeId: string | null;
   conn: ConnectionState;
-  onNew: () => void;
+  onNew: (workspace?: string) => void;
   onSwitch: (id: string) => void;
 }
 
@@ -18,13 +28,22 @@ function fmtTime(iso: string): string {
   return `${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
-/** 左侧会话列表：新建 / 切换 / 连接状态。 */
+/** 左侧会话列表：新建（可填工作区）/ 切换 / 连接状态。 */
 export function Sidebar({ sessions, activeId, conn, onNew, onSwitch }: SidebarProps) {
+  const [open, setOpen] = useState(false);
+  const [workspace, setWorkspace] = useState("");
+
+  const confirm = () => {
+    onNew(workspace.trim() || undefined);
+    setWorkspace("");
+    setOpen(false);
+  };
+
   return (
     <aside className="flex w-64 shrink-0 flex-col border-r bg-sidebar text-sidebar-foreground">
       <div className="flex items-center gap-2 border-b p-3">
         <span className="text-sm font-semibold">会话</span>
-        <Button size="sm" className="ml-auto" onClick={onNew}>
+        <Button size="sm" className="ml-auto" onClick={() => setOpen(true)}>
           <Plus />
           新建
         </Button>
@@ -46,7 +65,9 @@ export function Sidebar({ sessions, activeId, conn, onNew, onSwitch }: SidebarPr
               <MessageSquare className="size-3.5 shrink-0 text-muted-foreground" />
               <span className="truncate">{s.title}</span>
             </span>
-            <span className="block pl-6 text-[11px] text-muted-foreground">{fmtTime(s.lastActiveAt)}</span>
+            <span className="block pl-6 text-[11px] text-muted-foreground">
+              {s.workspace ? s.workspace : fmtTime(s.lastActiveAt)}
+            </span>
           </button>
         ))}
       </nav>
@@ -57,8 +78,32 @@ export function Sidebar({ sessions, activeId, conn, onNew, onSwitch }: SidebarPr
             conn === "connected" ? "bg-emerald-500" : conn === "connecting" ? "bg-amber-400" : "bg-red-500",
           )}
         />
-        {conn === "connected" ? "core 已连接" : conn === "connecting" ? "连接中…" : "连接断开"}
+        {conn === "connected" ? "core 已连接" : conn === "connecting" ? "连接中…" : "连接断开，重试中…"}
       </div>
+
+      <Dialog open={open}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>新建会话</DialogTitle>
+            <DialogDescription>工作区目录决定工具沙箱边界（写入仅限其内）；留空则用 core 进程的当前目录。</DialogDescription>
+          </DialogHeader>
+          <Input
+            autoFocus
+            value={workspace}
+            onChange={(e) => setWorkspace(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") confirm();
+            }}
+            placeholder="工作区目录（可选）"
+          />
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setOpen(false)}>
+              取消
+            </Button>
+            <Button onClick={confirm}>创建</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </aside>
   );
 }

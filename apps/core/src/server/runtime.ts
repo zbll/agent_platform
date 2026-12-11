@@ -62,6 +62,9 @@ export function serializeMessage(m: BaseMessage): ChatItem {
   return item;
 }
 
+/** 会话默认标题（首条消息后会被替换为真实内容）。 */
+const DEFAULT_SESSION_TITLE = "新会话";
+
 /**
  * 运行时：会话生命周期 + 图的运行入口，产出统一事件流。
  *
@@ -112,7 +115,7 @@ export class AgentRuntime {
     const now = new Date().toISOString();
     const meta: SessionMeta = {
       id: randomUUID(),
-      title: "新会话",
+      title: DEFAULT_SESSION_TITLE,
       createdAt: now,
       lastActiveAt: now,
       workspace,
@@ -222,7 +225,13 @@ export class AgentRuntime {
   async invoke(sessionId: string, content: string, emit: Emit): Promise<{ finished: boolean }> {
     const meta = this.mustGet(sessionId);
     meta.lastActiveAt = new Date().toISOString();
-    this.sessions.touch(sessionId);
+    // 首条消息自动成为会话标题（会话列表一眼可辨；仅占位标题时替换）。
+    if (meta.title === DEFAULT_SESSION_TITLE) {
+      meta.title = content.trim().slice(0, 32) || DEFAULT_SESSION_TITLE;
+      this.sessions.upsert(meta);
+    } else {
+      this.sessions.touch(sessionId);
+    }
     const input = {
       messages: [new HumanMessage(content)],
       context: { workspace: meta.workspace },

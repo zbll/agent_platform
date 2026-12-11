@@ -29,13 +29,17 @@ export interface AgentClientOptions {
   url?: string;
   /** 事件回调：收到任意 ServerEvent 时调用。 */
   onEvent?: (ev: ServerEvent) => void;
+  /** 连接意外断开时回调（主动 close() 不触发），供上层实现重连。 */
+  onclose?: () => void;
 }
 
 export class AgentClient {
   private ws: WebSocket | null = null;
+  private manuallyClosed = false;
   private seq = 0;
   private readonly url: string;
   onEvent?: (ev: ServerEvent) => void;
+  onclose?: () => void;
   private readonly pending = new Map<number, { resolve: (r: unknown) => void; reject: (e: Error) => void }>();
 
   constructor(opts: AgentClientOptions = {}) {
@@ -55,6 +59,7 @@ export class AgentClient {
   connect(): Promise<void> {
     if (this.connected) return Promise.resolve();
     return new Promise((resolve, reject) => {
+      this.manuallyClosed = false;
       const ws = new WebSocket(this.url);
       this.ws = ws;
       ws.onopen = () => resolve();
@@ -63,11 +68,13 @@ export class AgentClient {
       ws.onclose = () => {
         this.failAll(new Error("连接已断开"));
         this.ws = null;
+        if (!this.manuallyClosed) this.onclose?.();
       };
     });
   }
 
   close(): void {
+    this.manuallyClosed = true;
     this.ws?.close();
     this.ws = null;
   }

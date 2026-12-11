@@ -11,7 +11,7 @@ export default function App() {
         sessions={agent.sessions}
         activeId={agent.activeId}
         conn={agent.conn}
-        onNew={() => void agent.createSession()}
+        onNew={(workspace) => void agent.createSession(workspace)}
         onSwitch={(id) => void agent.switchSession(id)}
       />
       <ChatArea

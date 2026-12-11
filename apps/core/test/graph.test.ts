@@ -155,4 +155,12 @@ describe("会话消息读取", () => {
     const messages = await rt.messages(session.id);
     expect(messages).toEqual([]);
   });
+
+  it("首条消息自动成为会话标题", async () => {
+    const rt = new AgentRuntime({ ...loadConfig(), provider: "mock" }, { dbPath: ":memory:" });
+    const session = rt.createSession();
+    await rt.invoke(session.id, "帮我记录一下", () => {});
+    const { meta } = await rt.sessionState(session.id);
+    expect(meta.title).toBe("帮我记录一下");
+  });
 });
