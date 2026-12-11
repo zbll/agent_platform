@@ -1,0 +1,36 @@
+import { describe, expect, it } from "bun:test";
+import { assertPublicUrl, resolveInWorkspace } from "../src/tools/sandbox";
+import { getTool, listTools } from "../src/tools/registry";
+
+describe("sandbox 边界", () => {
+  it("拒绝内网/回环/链路本地地址", () => {
+    expect(() => assertPublicUrl("http://127.0.0.1/admin")).toThrow();
+    expect(() => assertPublicUrl("http://localhost:8080")).toThrow();
+    expect(() => assertPublicUrl("http://192.168.1.10/")).toThrow();
+    expect(() => assertPublicUrl("http://10.0.0.5")).toThrow();
+    expect(() => assertPublicUrl("http://169.254.169.254/latest/meta-data/")).toThrow();
+    expect(() => assertPublicUrl("http://[::1]:8080/")).toThrow();
+    expect(() => assertPublicUrl("file:///etc/passwd")).toThrow();
+  });
+
+  it("允许公网地址", () => {
+    expect(() => assertPublicUrl("https://example.com/path")).not.toThrow();
+  });
+
+  it("路径解析不允许逃逸工作区", () => {
+    expect(resolveInWorkspace("/tmp/ws", "a.txt")).toBe("/tmp/ws/a.txt");
+    expect(resolveInWorkspace("/tmp/ws", "sub/./b.txt")).toBe("/tmp/ws/sub/b.txt");
+    expect(() => resolveInWorkspace("/tmp/ws", "../secret.txt")).toThrow();
+    expect(() => resolveInWorkspace("/tmp/ws", "sub/../../secret.txt")).toThrow();
+  });
+});
+
+describe("工具注册表", () => {
+  it("内置工具已注册", () => {
+    const names = listTools().map((t) => t.name).sort();
+    expect(names).toContain("web_fetch");
+    expect(names).toContain("write_memo");
+    expect(getTool("write_memo")?.risk).toBe("medium");
+    expect(getTool("web_fetch")?.risk).toBe("low");
+  });
+});

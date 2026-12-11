@@ -1,0 +1,325 @@
+# Agent Platform 架构设计
+
+> 一个类似 Claude Code 的通用办公 agent 桌面应用。
+> 桌面 GUI + LangGraph(TypeScript) agent 内核 + bun 运行时 + 多模型可配置。
+
+本文档为 v1 设计稿。标有 **已验证** 的是本机实测结论，标有 **待验证** 的是设计假设，动手实现前需要补测。
+
+---
+
+## 1. 产品定位与能力边界
+
+- **形态**：桌面 GUI 应用（macOS 优先，架构上支持 Win/Linux）。
+- **核心形态**：对话式 agent。用户在桌面 UI 里发起任务，agent 按需调用工具（网页搜索、网页读取、文档处理、沙箱文件读写等），关键动作经用户审批后执行。
+- **业务定位**（通用办公 agent），非编程专用：
+  - 网页检索与信息整理（搜索 → 抓取 → 汇总成文）
+  - 本地文档处理（读取 PDF/Word/Excel/PPT，抽取、改写、翻译、汇总）
+  - 沙箱内文件操作（工作区内读写、目录整理）
+  - 可插拔的垂直工作流（后续经 LangGraph 子图扩展）
+
+**不做（v1）**：面向研发的 shell 任意执行、git 操作、代码库重因子图。这些不是通用办公的核心场景，且权限面极大。留作后续可选子图。
+
+---
+
+## 2. 技术选型与决策依据
+
+| 层 | 选型 | 理由 |
+|---|------|------|
+| Agent 框架 | `@langchain/langgraph` (TS, ^1.7.x) | 官方 TS 版；与 bun 同语言单运行时；原生支持 `interrupt`/`Command` 的 Human-in-the-loop，正好用于权限审批。 |
+| 运行时 | bun ≥ 1.x | 统一前后端语言；内置 `bun:sqlite` 可替代 native sqlite 依赖；`bun build --compile` 可产出单文件 sidecar。 |
+| 桌面壳 | Tauri 2.x（Rust 仅做薄壳） | 体积小、内存低、用系统 WebView；核心逻辑全部在 bun sidecar，符合"用 bun 做桌面端"。 |
+| 前端 | React + Vite + TypeScript（Tauri 官方模板） | 生态成熟，聊天式 UI 组件好写。 |
+| 多模型 | `@langchain/anthropic`、`@langchain/openai`、`@langchain/ollama` 等 provider 包 + 统一抽象 | 通过 LangChain chat model 接口绑定工具 schema，切换模型不侵入图逻辑。 |
+| 持久化 | 自实现 `BunSqliteCheckpointer`（基于 `bun:sqlite`） | 见下方实测结论：官方 sqlite checkpointer 在 bun 下不可用。 |
+| MCP | `@modelcontextprotocol/sdk` | 扩展工具生态（日历、企业系统等），走 MCP server 而非写死工具。 |
+
+### 2.1 桌面壳选型论证：为什么 Tauri + bun sidecar，而不是 Electron
+
+- Electron 的主进程强绑 Node.js，bun 只能作为子进程，体积大、内存高。
+- Tauri 的 **sidecar** 机制专门用于打包"外部可执行文件"随应用分发。bun 的 `bun build --compile` 能产出无依赖单文件可执行，两者正好配对。
+- Rust 层保持最薄：只负责窗口生命周期、启动/停止 sidecar、系统能力（系统文件选择器、通知、剪贴板）。业务全在 bun。
+
+> 备选：若完全不接受 Rust，可退化为「Electron 壳 + bun sidecar」，或「bun 起本地服务 + 系统 WebView 简易壳」。推荐 Tauri。
+
+### 2.2 运行时探测结论（bun 1.3.8 + @langchain/langgraph ^1.7.8 / @langchain/core ^1.5.4）
+
+以下为骨架阶段实测结论（**已验证**）：
+
+1. 包安装与核心运行正常：`StateGraph`、`Annotation.Root` reducer、节点构建均可用。**注意 langgraph 1.x 与 @langchain/core 1.x 必须同代**：langgraph 0.2.x 的 peer 只认 core <0.4，若两者混装会触发 bun 的 peer 警告。
+2. **Human-in-the-loop 可用**：`interrupt()` 挂起执行流，`Command({ resume })` 从下一节点恢复，挂起时 `getState().next` 正确指向待恢复节点。
+3. `graph.stream()` 在 bun 上**必须 `await` 后再迭代**——它返回 Promise，解包后是一个 `IterableReadableStreamWithAbortSignal`；第一轮事件里含 `__interrupt__` 通道。这与 Node 文档里的直接 `for await` 用法不同。**边界注意**：传入非法输入（如 `stream(undefined)`）会抛 `EmptyInputError`。
+4. `MemorySaver` 内存 checkpointer 可用；`getState` / `updateState` / 按 `thread_id` 会话隔离可用。
+5. **持久化方案被排除**：`@langchain/langgraph-checkpoint-sqlite` 依赖 `better-sqlite3`（native addon，装包时 gyp 编译失败），且另一依赖路径 `node:sqlite` 在 bun 1.3.8 上无法 resolve。
+   → 结论：不引第三方 sqlite 包。用 bun 内置 `bun:sqlite` 实现一个 `BaseCheckpointerSaver` 子类（接口在 `@langchain/langgraph-checkpoint`），把 checkpoint 表落到本地 `.db` 文件。**待验证**：该实现与 langgraph 内部 checkpoint 数据结构对齐（有官方类型可参考，工作量约半天）。
+
+> 后续把 `@langchain/*` 各 provider 包在 bun 上的可用性列入 Roadmap-M2 验证项（它们多基于 fetch/eventsource，大概率兼容，但需实测）。
+
+---
+
+## 3. 总体架构
+
+```mermaid
+graph TB
+    subgraph 桌面壳 Tauri (Rust, 薄)
+        W[窗口/系统能力<br/>启动并监督 sidecar]
+    end
+    subgraph 前端 React (WebView)
+        UI[会话 UI<br/>聊天流/工具卡片/审批抽屉]
+        WS[WebSocket 客户端]
+    end
+    subgraph 核心 bun sidecar (业务重心)
+        SVR[事件服务<br/>WS: 127.0.0.1 + token 鉴权]
+        G[LangGraph 编译图<br/>supervisor + 子图]
+        TOOL[工具子系统<br/>沙箱/权限/审批]
+        PROV[Provider 层<br/>多模型抽象]
+        CKPT[SQLite Checkpointer<br/>+ 会话索引]
+        MCP[ MCP 客户端]
+        W ^..-> SVR
+        UI -- 本地 WS/JSON-RPC --> WS
+        WS -- 事件流 --> SVR
+        SVR --> G
+        G --> TOOL
+        G --> PROV
+        CKPT --> G
+        MCP --> TOOL
+    end
+```
+
+通信链路：**前端 ⇄ (WebSocket, 127.0.0.1) ⇄ bun sidecar**。Rust 壳负责启动 sidecar 并注入鉴权 token；业务数据不经过 Rust，避免高频事件流在进程间反复拷贝。
+
+安全边界：sidecar 只监听 loopback，握手校验随机 token（由 Rust 经环境变量注入，不暴露在命令行参数上，防本机 `ps` 窥探）。
+
+---
+
+## 4. LangGraph 核心设计
+
+### 4.1 图拓扑
+
+```mermaid
+graph TD
+    START -->|用户输入| supervisor{意图路由}
+    supervisor -->|自由对话| chat[chat 节点<br/>无工具, 直接答复]
+    supervisor -->|需要工具| react[ReAct 子图]
+    supervisor -->|工作流| wf[可选: 垂直工作流子图]
+    chat --> END
+    react --> END
+    wf --> END
+```
+
+- 顶层是一个 **supervisor 图**（意图路由），内部挂**子图**。每个"能力域"（文档处理、网页调研、未来加的垂直流程）都是一个独立子图，可独立测试、独立开关。这是 LangGraph 相对"单条 ReAct 循环"的价值所在：能力与流程可组合、可编排。
+- v1 只有 `chat` 与 `react`（通用 ReAct，绑定全部已启用的工具）。`wf` 子图留接口，不在 v1 实现。
+
+### 4.2 状态定义
+
+```typescript
+// packages/shared/src/state.ts （示意，非最终）
+const AgentState = Annotation.Root({
+  /** 对话消息流（模型、用户、工具结果混排） */
+  messages: Annotation<BaseMessage[]>({ reducer: messagesStateReducer }),
+
+  /** 当前挂起的审批动作；由审批节点写入，末尾节点消费后清空 */
+  pendingAction: Annotation<PendingAction | undefined>({
+    reducer: (_prev, next) => next,        // 每轮覆盖
+  }),
+
+  /** 结构化事件日志（工具调用/搜索/生成等），供前端还原时间线 */
+  meta: Annotation<AgentMeta[]>({ reducer: (a, b) => a.concat(b) }),
+
+  /** 本次会话上下文（工作区、来源文档等） */
+  context: Annotation<SessionContext>({ reducer: (_, n) => n }),
+});
+
+type PendingAction =
+  | { kind: "tool_approval"; toolCall: ToolCall; risk: RiskLevel; reason: string }
+  | { kind: "ask_user"; question: string; options?: string[] };
+```
+
+所有字段走 `Annotation.Root`，方便后续增量加通道。
+
+### 4.3 ReAct 子图 + 审批循环（核心）
+
+```mermaid
+graph LR
+    A[agent<br/>LLM 决定 tool_calls] --> T{tool_calls?}
+    T -->|无| E[END / 汇总答复]
+    T -->|有| AP{需要审批?}
+    AP -->|是| H[审批节点<br/>interrupt 挂起, 等待用户决策]
+    H -->|Command resume=批准/修改| X[execute_tools<br/>执行工具]
+    AP -->|否(低风险)| X
+    X --> A
+```
+
+关键点：
+
+1. **agent 节点**：用某 provider 的绑定工具 chat model 生成回复 + `tool_calls`。
+2. **审批节点**：遍历 `tool_calls`，查权限策略。需要审批的 → 写 `pendingAction` → `interrupt(pendingAction)` 挂起图。挂起期间：
+   - 前端收到 `__interrupt__` 事件，渲染"工具审批卡片"（工具名、参数 JSON、风险等级、拒绝/批准/修改按钮）。
+   - 用户操作 → 前端发送决策 → 后端 `graph.invoke(new Command({ resume: decision }))` → 图从审批节点后恢复。
+   - 该机制在本机已实测通过（见 §2.2）。
+3. **execute_tools 节点**：用 `ToolNode`（langgraph 内置）执行已通过的 `tool_calls`。沙箱与策略在工具层强制，审批只是 UX 前置。
+4. 循环回到 agent 节点，直到不再产生 `tool_calls`。
+
+### 4.4 多轮与恢复
+
+- checkpoint `thread_id` = 会话 id。任意时刻可 `getState/updateState` 干预（改状态、注入新消息、中止）。
+- 刷新/重启后从 checkpoint 恢复，继续原 session。
+
+---
+
+## 5. Provider 多模型层
+
+```mermaid
+graph TB
+    CFG[配置: model + provider 名]
+    FACT[Provider 工厂]
+    CFG --> FACT
+    FACT --> ANT[Anthropic] --> LC[LangChain ChatModel 统一接口<br/>bind_tools / stream]
+    FACT --> OAI[OpenAI 兼容<br/>含豆包/通义/Ollama 端点]
+    FACT --> LLM[Ollama 本地模型]
+    LC --> REACT[ReAct 子图 agent 节点]
+```
+
+- 对外只暴露 LangChain `BaseChatModel` 统一接口；图代码不感知具体厂商。
+- OpenAI 兼容通道覆盖豆包、通义、DeepSeek、Ollama 等（配 `baseURL` 即可），降低接入成本。
+- 配置项（`config.toml`）：`[model] provider, model, base_url?, api_key_env`；key 一律走环境变量，不进配置文件。
+- 工具 schema：图表定义 Zod schema，经 `bind_tools` 传给模型。
+
+---
+
+## 6. 工具子系统、权限与沙箱
+
+### 6.1 工具清单（v1）
+
+| 工具 | 风险 | 说明 |
+|------|------|------|
+| `web_search` | 低 | 后端搜索 API 或 provider 内置 web 工具 |
+| `web_fetch` | 低 | 抓取文本；**SSRF 防护**：拒绝内网/回环/私有段地址 |
+| `doc_read` / `doc_extract` | 低 | PDF/Word/Excel/PPT 文本抽取（本地库处理，不上传） |
+| `doc_transform` | 中 | 改写/翻译/汇总 → 产出新文件到工作区 |
+| `file_read` / `file_write` / `file_list` | 中 | **仅限用户授权的工作区内**，路径解析后必须落在工作区白名单前缀下 |
+| `ask_user` | 低 | 请求澄清/确认，走同一 interrupt 通道 |
+
+含 shell 的通用命令执行**不在 v1**（办公场景风险/收益不值）。
+
+### 6.2 权限模型
+
+- 每个工具声明：`{ name, risk: "low" | "medium" | "high", capabilities[], sandbox[] }`。
+- 策略引擎按 [工具, 参数, 上下文] 三元组判级：
+  - `low`：自动放行；
+  - `medium`/`high`：挂起等审批（§4.3）；
+  - 工作中常用操作（如同一文件频繁追加）支持"本次会话免审批一次"的会话级放行。
+- 沙箱在工具实现层强制（不是只靠提示词）：路径白名单、网络地址黑名单、超时与大小上限。即使模型被诱导，沙箱也不放行。
+
+### 6.3 工具结果回传
+
+工具输出结构化（文本 + 元数据），写入 `messages`（tool result）与 `meta`（日志），前端据此渲染抓取摘要、生成预览等。
+
+---
+
+## 7. MCP 集成
+
+- 客户端用 `@modelcontextprotocol/sdk`，按配置连接 MCP server（stdio / HTTP），把远端 tools 拉平成本地工具 + 权限策略映射。
+- 配置位置：用户配置文件 + 项目级 `.mcp.json`（类 Claude Code 的习惯）。
+- v1 先支持 stdio / http(s)；SSE 视 SDK 现状再定。**待验证**：MCP SDK 在 bun 上的完整性（stdio 通道一般没问题）。
+
+---
+
+## 8. 数据与持久化
+
+- **配置**：`~/.agent-platform/config.toml`（模型、provider、mcp servers、默认工作区）。TOML 便于人工编辑；大小写意图清晰。
+- **会话**：`~/.agent-platform/sessions/*.db`（bun:sqlite）。
+  - langgraph checkpoint 表：**自实现 `BunSqliteCheckpointer`**（实测官方方案不可用，见 §2.2）。
+  - 会话索引表（id、标题、created_at、last_active、workspace、消息预览），供左侧会话列表。
+- **明文不落盘**：API key 只存在环境变量/系统钥匙串，不进 config.toml。
+
+---
+
+## 9. 前后端协议与事件流
+
+协议：`apps/core/src/server/protocol.ts` 定义 **JSON-RPC over WebSocket**，消息体用 Zod 校验。
+
+前端 → 后端：
+
+| method | 入参 | 说明 |
+|---|---|---|
+| `session.create` | `{ workspace? }` | 新建会话，返回 `session_id` |
+| `session.list` / `session.get` | | 会话管理 |
+| `run.invoke` | `{ session_id, content }` | 发起一轮 agent 运行 |
+| `run.resume` | `{ session_id, decision }` | 恢复 interrupt（审批/澄清） |
+| `run.cancel` | `{ session_id }` | 中止 |
+| `mcp.list` / `config.get` | | 配置管理 |
+
+后端 → 前端（事件流）：
+
+| event | 载荷 | 前端渲染 |
+|---|---|---|
+| `token` | 增量文本 | 流式打字 |
+| `state` | 图状态快照 | 会话时间线 |
+| `tool.start` / `tool.end` | 工具名、输入输出摘要 | 工具卡片展开/收起 |
+| `interrupt` | `PendingAction` | 审批抽屉 / 澄清气泡 |
+| `session.updated` | 会话元数据 | 左侧列表刷新 |
+| `error` | 错误信息 | 错误条 |
+
+前端不直接调用 langgraph，只消费该协议；协议稳定后，换任何客户端/壳（比如加一个 CLI）都不用动核心。
+
+---
+
+## 10. 目录结构与模块职责
+
+```text
+agent_platform/
+├── docs/
+│   └── architecture.md        # 本文档
+├── apps/
+│   ├── core/                  # bun + langgraph 核心（sidecar，业务重心）
+│   │   ├── src/
+│   │   │   ├── agent/         # 图定义、supervisor、React 子图、审批节点
+│   │   │   ├── tools/         # 工具实现 + 权限策略 + 沙箱
+│   │   │   ├── providers/     # Provider 工厂与适配
+│   │   │   ├── mcp/           # MCP 客户端
+│   │   │   ├── store/         # BunSqliteCheckpointer + 会话索引
+│   │   │   └── server/        # WS 服务、协议、事件推送
+│   │   ├── protocol.test.ts / *.test.ts   # bun:test 单测 + 图集成测试
+│   │   └── package.json
+│   └── desktop/               # Tauri 壳
+│       ├── src-tauri/         # Rust：窗口、sidecar 启停、系统能力
+│       └── src/               # React + Vite 前端
+├── packages/
+│   └── shared/                # 共享 TS 类型 + Zod 协议 schema（core 与 desktop 共用）
+└── package.json               # workspace 根（pnpm workspaces 或 bun workspaces）
+```
+
+> 包管理：先 `bun`（项目要求 bun 生态统一）；若多人协作需要严格 lockfile 再评 pnpm workspaces。core 直接用 bun 跑，desktop 的 Vite 用 node_modules 由 bun 安装亦可运行。
+
+---
+
+## 11. 关键风险与待验证项
+
+| # | 项 | 影响 | 对策 |
+|---|----|----|----|
+| 1 | `@langchain/*` provider 包在 bun 上的兼容性 | 中 | M2 里程碑先做 smoke 验证；大胆假设，先用 OpenAI 兼容 + Ollama 打通即可 |
+| 2 | 自实现 `BunSqliteCheckpointer` 对齐 langgraph 内部数据结构 | 中 | M2 实现时对照官方 `PSQLSaver`/`MemorySaver` 源码（同一套结构），用 round-trip 集成测试兜底 |
+| 3 | MCP SDK 在 bun 的进程间通道（stdio） | 低 | 用执行体 `bun run --eval` 起 MCP server 试连 |
+| 4 | Tauri sidecar + `bun build --compile` 在 macOS 签名/公证 | 低 | 走 Tauri 官方 bundler 流程，机构分发前再做公证，本地调试不受影响 |
+| 5 | 文档解析（docx/xlsx/pdf）依赖纯 JS 库体积与稳定性 | 中 | 用 `bun:sqlite` 之外尽量挑零 native 依赖的库（如 `unpdf`/`docx`/`exceljs`），native 依赖项单独验证 |
+
+---
+
+## 12. 里程碑路线图
+
+| 里程碑 | 内容 | 验收 |
+|---|---|---|
+| **M1 核心 loop（纯 bun，无 UI）** | Provider 抽象 + chat 节点 + react 子图 + 1 个工具（`web_fetch`）+ MemorySaver + 本地 WS 服务与协议 | 命令行 `bun run core` 起服务；用 curl/ws 客户端发消息，能看到 token 流与工具调用；`interrupt` 后可 resume |
+| **M2 可用的 agent** | 上述全部 v1 工具 + 权限策略 + `BunSqliteCheckpointer` + 会话索引；provider 包 smoke 验证 | 多会话持久化可恢复；审批流程完整；核心单测+图集成测试过 |
+| **M3 桌面壳 + UI** | Tauri 工程搭建；前端会话列表/聊天/工具卡片/审批抽屉；sidecar 打包链路 | 双击 .app 能完成一轮"搜索→汇总→写文件"全流程 |
+| **M4 生态扩展** | MCP 集成；配置 TOML 化；AskUser/澄清；会话级免审批 | 外接一个 MCP server 能工作；`.mcp.json` 生效 |
+| **M5 发布** | 打包、签名（必要时公证）、更新通道、首次引导（配 key/工作区） | 干净机器可安装即用 |
+
+---
+
+## 附: 实现顺序建议
+
+1. 先建 `apps/core` + `packages/shared`，不必等桌面壳。核心循环用最小脚本即可验证（M1）。
+2. 图先用"一条 react 子图绑定全部工具"跑通，再抽 supervisor。
+3. 审批先用 `ask_user` 场景打通 interrupt 闭环，再做工具审批页面。
+4. 壳层（M3）尽量留到最后——核心协议稳定后，UI 只是消费方。
