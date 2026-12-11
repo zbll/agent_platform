@@ -4,14 +4,31 @@ import { zRequest, type RPCRequest, type RPCResponse, type ServerEvent } from "@
 import type { AppConfig } from "../config";
 import { AgentRuntime } from "./runtime";
 
-/**
- * WebSocket JSON-RPC 服务（协议定义见 packages/shared/src/protocol.ts）。
- * 骨架只绑定回环地址，无鉴权（本地调试）；生产鉴权（Rust 注入 token）在 M3 壳层做。
- */
+/** 建连时的连接级元数据（`Bun.serve` 的 data 载荷）。 */
 export interface WsPeer {
+  /** 本连接当前打开的会话 id（骨架未使用，M3 用于单连接多会话关联）。 */
   sessionId?: string;
 }
 
+/**
+ * 启动 WebSocket JSON-RPC 服务（协议定义见 packages/shared/src/protocol.ts）。
+ *
+ * 职责：接收连接 → 按 `zRequest` 校验请求 → 分发到 runtime → 回 JSON-RPC 响应；
+ * 同时把 runtime 的 emit 事件逐条序列化推送回客户端（事件消息不带 `id`）。
+ *
+ * 安全边界（骨架）：只绑回环地址、无鉴权，适合本地开发；生产鉴权
+ * （Rust 注入随机 token 握手）在 M3 壳层做——设计见 architecture.md §3。
+ *
+ * @param cfg 运行配置（host/port）。
+ * @param runtime 会话/图运行的入口（事件经参数注入，runtime 不依赖本传输层）。
+ * @returns 已启动的 Bun server 句柄（`server.stop()` 可关闭）。
+ *
+ * @example
+ * ```ts
+ * startServer(loadConfig(), new AgentRuntime(loadConfig()));
+ * // 之后 ws 客户端即可连 ws://127.0.0.1:8765 走 JSON-RPC
+ * ```
+ */
 export function startServer(cfg: AppConfig, runtime: AgentRuntime) {
   const server = Bun.serve<WsPeer>({
     hostname: cfg.host,
@@ -47,6 +64,11 @@ function sendEvent(ws: ServerWebSocket<WsPeer>, ev: ServerEvent) {
   ws.send(JSON.stringify(ev));
 }
 
+/**
+ * 处理一条入站消息：解析 JSON → `zRequest` 校验 → 按 method 分发。
+ * 非法 JSON / 未通过 schema 校验的消息统一回 `{ ok: false, error }`（id 用 null），
+ * 不让坏消息穿透到 runtime。未知 method 由 zod 判别式联合直接拒绝。
+ */
 async function handleMessage(
   ws: ServerWebSocket<WsPeer>,
   raw: Buffer | ArrayBuffer | string,
@@ -122,6 +144,7 @@ async function handleMessage(
   }
 }
 
+/** 发一条 JSON-RPC 响应（带原 id；校验失败时为 null）。 */
 function respond(ws: ServerWebSocket<WsPeer>, payload: RPCResponse) {
   ws.send(JSON.stringify(payload));
 }

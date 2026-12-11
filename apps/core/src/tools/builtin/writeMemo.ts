@@ -5,9 +5,15 @@ import { registerTool } from "../registry";
 import { resolveInWorkspace } from "../sandbox";
 
 /**
- * 把一段备忘录写进工作区。medium 风险：写文件，需用户审批。
- * 骨架里用它来演示「触工具 → 审批 → 执行/拒绝」的完整闭环。
+ * 内置工具 `write_memo`：把一段备忘录写进工作区文件。
+ *
+ * - **medium 风险**（写文件有副作用）→ 触发审批节点，此工具专门用来
+ *   演示「触工具 → 审批 → 执行/拒绝」的完整闭环（也是 mock 模型默认触发的工具）；
+ * - 路径经 `resolveInWorkspace` 白名单校验，`../` 逃逸会被拒绝；
+ * - 父目录不存在时自动递归创建。
  */
+
+/** 参数 schema：文件名（相对工作区根）+ 文件内容。 */
 const WriteMemoSchema = z.object({
   filename: z.string().min(1),
   content: z.string(),

@@ -67,8 +67,18 @@ function makeAgentNode(boundLl: Runnable<BaseMessage[], AIMessage>) {
 }
 
 /**
- * 审批节点：把待审批的工具调用挂起，等待用户决策。
- * resume 的内容即 ApprovalDecision，批准列表之外的调用一律视为拒绝。
+ * 审批节点：把待审批的工具调用挂起，等待外部（server 层）resume 用户决策。
+ *
+ * 流程：把源自 `pendingCalls` 的每个调用与工具注册表比对，算出风险等级后组装
+ * `PendingAction` → `interrupt(pendingAction)` 挂起（经 `__interrupt__` 事件
+ * 发前端渲染审批卡片）→ 挂起期间节点不 return，写不进 checkpoint →
+ * 外部以 `Command({ resume: decision })` 恢复，`decision` 即 {ApprovalDecision}。
+ *
+ * **放行语义**：`decision.allows` 里的 callId 视为批准，其余一律拒绝——
+ * "只放行 + 默认拒绝"让批量审批与"全拒"都走同一结构。被拒的工具回填一条
+ * `ToolMessage` 供模型在下一轮看到"用户拒绝了 X"。
+ *
+ * 注意：{@link ApprovalDecision} 防止任意 resume 值（类型校验在 server/resume 层）。
  */
 async function approvalNode(s: AgentStateType): Promise<Partial<AgentStateType>> {
   const calls = s.pendingCalls ?? [];
@@ -121,7 +131,12 @@ async function approvalNode(s: AgentStateType): Promise<Partial<AgentStateType>>
   };
 }
 
-/** 执行一个工具调用，结果转成 ToolMessage 回填对话流。 */
+/**
+ * 执行一个工具调用，结果转成 `ToolMessage` 回填对话流。
+ *
+ * 无论成功与否都不抛异常——失败也作为一条 tool 消息让模型得知并继续，
+ * 避免单个工具错误中断整轮图运行；错误文本带「执行失败」前缀供前端/模型区分。
+ */
 async function runTool(call: ToolCall, ctx: ToolContext): Promise<ToolMessage> {
   const tool = getTool(call.name);
   const callId = call.id ?? "";
@@ -143,7 +158,16 @@ async function runTool(call: ToolCall, ctx: ToolContext): Promise<ToolMessage> {
   }
 }
 
-/** 执行已批准的工具调用。 */
+/**
+ * 执行**已批准**的 tool_calls。
+ *
+ * 不直接用 langgraph 内置 `ToolNode` 的原因：`ToolNode` 会执行传入的全部调用，
+ * 而我们只该运行审批放行的那批（`approved`），拒绝的已由 approvalNode
+ * 转成 ToolMessage 走对话通道——所以这里自实现一个按 `approved` 过滤的执行节点。
+ *
+ * 每个调用的开始/结束都向 `meta` 追加一条结构化日志（tool 通道），前端据此
+ * 展开/收起"工具卡片"。
+ */
 async function executeToolsNode(s: AgentStateType): Promise<Partial<AgentStateType>> {
   const calls = s.approved ?? [];
   const ctx: ToolContext = { workspace: s.context?.workspace };
@@ -180,7 +204,33 @@ async function executeToolsNode(s: AgentStateType): Promise<Partial<AgentStateTy
   return { messages: toolMessages, meta, approved: undefined };
 }
 
-/** 构建并编译图。checkpointer 缺省时用内存版（测试/临时场景）。 */
+/**
+ * 构建并编译 ReAct 审批图。
+ *
+ * 拓扑：`START → agent → (有 tool_calls?) → approve → (有批准?) → execute_tools → agent…`
+ * `approve` 是图里唯一的 interrupt 挂起点；`agent` 节点以流式方式调用模型
+ * （增量经 token sink 发出），chunk 聚合后与消息流保持一致。
+ *
+ * 副作用：本函数要求内置工具已注册（graph.ts 顶部 `import "../tools/registerBuiltins"`），
+ * 否则 `listTools()` 为空、模型拿不到工具 schema。
+ *
+ * @param model       任意 provider 的 chat model（mock/OpenAI 兼容/anthropic/ollama）。
+ * @param checkpointer 持久化 checkpointer；缺省用内存版 {MemorySaver}（测试/临时场景）。
+ * @returns 编译完成的图：`graph.stream(input, config)` 驱动一轮，config 需带
+ *          `configurable.thread_id` 定位会话。
+ *
+ * @example
+ * ```ts
+ * const graph = buildGraph(createChatModel(loadConfig()), new BunSqliteCheckpointer(db));
+ * const stream = await graph.stream(
+ *   { messages: [new HumanMessage("帮我记录一下")], context: { workspace: "/tmp/ws" } },
+ *   { configurable: { thread_id: sessionId } },  // checkpoint 以 thread_id 为会话键
+ * );
+ * for await (const step of stream) {
+ *   // step 的键为 "__interrupt__" 或节点名，据此分发事件
+ * }
+ * ```
+ */
 export function buildGraph(model: BaseChatModel, checkpointer?: BaseCheckpointSaver) {
   // 把注册表里所有工具的 schema 绑给模型。mock 不校验；真实模型据此声明工具。
   // bindTools 在部分模型上可能未实现，未实现时回退到不带工具的原始模型。

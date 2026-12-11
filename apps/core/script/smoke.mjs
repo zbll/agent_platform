@@ -1,5 +1,6 @@
 /** 冒烟脚本：连上 core WS 服务，跑一轮「发起 → 审批 → 拒绝」闭环。 */
 // 用法: 先 `bun run core`，再 `bun script/smoke.mjs`
+// 也验证 token 流式事件（mock 默认文本答复分片 4 字符输出，脚本逐条打印）。
 
 const URL_ = process.env.AGENT_URL ?? "ws://127.0.0.1:8765";
 
@@ -11,7 +12,12 @@ await new Promise((resolve, reject) => {
 
 let seq = 0;
 const pending = new Map();
-/** 发请求并等响应（id 匹配）。事件不在这里输出。 */
+/**
+ * 发一条 JSON-RPC 请求并等待对应响应。
+ * @param {string} method 协议 method（如 `run.invoke`）。
+ * @param {object} [params] 请求参数。
+ * @returns {Promise<unknown>} 解析后的 `result`；失败 reject 错误消息（事件消息被忽略）。
+ */
 function call(method, params) {
   const id = ++seq;
   ws.send(JSON.stringify({ id, method, params }));
@@ -27,7 +33,11 @@ function call(method, params) {
   });
 }
 
-/** 打印事件流，记录中断内容。 */
+/**
+ * 监听某会话的事件流，把 interrupt 内容记到返回对象里供后续断言/驱动。
+ * @param {string} sessionId 目标会话。
+ * @returns {{ action: object|null }} `action` 在收到 interrupt 事件后被填充。
+ */
 function watch(sessionId) {
   const captured = { action: null };
   ws.addEventListener("message", (e) => {

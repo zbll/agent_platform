@@ -1,14 +1,38 @@
 /**
  * 前后端 WebSocket 协议（JSON-RPC 风格）。
- * 前端 ⇄ core(sidecar) 之间唯一的通信契约，稳定后换客户端壳不动核心。
+ *
+ * 这是前端 ⇄ core(sidecar) 之间**唯一**的通信契约：
+ * - 请求/响应：客户端发起，服务端逐条应答（`{ id }` 关联）；
+ * - 事件流：服务端主动推送（无 `id`，前端凭 `kind` 识别）。
+ *
+ * 协议稳定后换任何客户端壳（桌面壳、CLI）都不动核心。所有消息体经 zod
+ * 校验（{zRequest}），非法消息在 server 层被拒绝并返回错误响应。
+ *
+ * 消息示例见各 schema 的 `@example`；完整调用流程可对照 apps/core/script/smoke.mjs。
  */
 import { z } from "zod";
 import type { AgentMeta, ApprovalDecision, PendingAction, ToolEventPayload } from "./types";
 
 /* ==================== 请求 ==================== */
 
+/** JSON-RPC 请求 id：客户端自增序号，服务端原样带回。 */
 const zId = z.union([z.number(), z.string()]);
 
+/**
+ * 请求消息的 zod 校验器（按 `method` 判别合法请求）。
+ *
+ * 判别式联合的好处：非法 method 或字段缺失会在解析阶段整条拒绝，
+ * 服务端无需逐 method 手工校验。`params` 均以 `sessionId` 定位会话。
+ *
+ * @example 发起一轮运行：
+ * ```json
+ * { "id": 1, "method": "run.invoke", "params": { "sessionId": "aaa", "content": "帮我记录一下" } }
+ * ```
+ * @example 恢复一次审批：
+ * ```json
+ * { "id": 2, "method": "run.resume", "params": { "sessionId": "aaa", "action": "approve", "decision": { "allows": ["call_01"] } } }
+ * ```
+ */
 export const zRequest = z.discriminatedUnion("method", [
   z.object({
     id: zId,
@@ -54,6 +78,7 @@ export const zRequest = z.discriminatedUnion("method", [
   }),
 ]);
 
+/** 具体的一条合法请求（`zRequest.safeParse` 通过后即为该类型）。 */
 export type RPCRequest = z.infer<typeof zRequest>;
 
 /** 审批决策既可以从协议 zRequest 派生，也可直接作为 PendingAction 的一个载体。 */
@@ -61,13 +86,26 @@ export type { ApprovalDecision };
 
 /* ==================== 响应 ==================== */
 
+/**
+ * 一条 JSON-RPC 响应：成功带 `result`，失败带 `error`（人类可读，通常直出）。
+ */
 export type RPCResponse =
   | { id: number | string | null; ok: true; result: unknown }
   | { id: number | string | null; ok: false; error: string };
 
 /* ==================== 服务端事件流 ==================== */
 
-/** 后端 → 前端的事件流。会话消息、工具状态、审批挂起等全部走这里。 */
+/**
+ * 后端 → 前端的事件流。会话消息、工具状态、审批挂起、流式 token 全部走这里；
+ * 事件消息**不带 `id`**，客户端凭 `kind` 区分并更新对应 UI 区域。
+ *
+ * @example
+ * ```json
+ * { "kind": "token", "sessionId": "aaa", "text": "已为你" }
+ * { "kind": "interrupt", "sessionId": "aaa", "action": { "kind": "tool_approval", "calls": [] } }
+ * { "kind": "done", "sessionId": "aaa" }
+ * ```
+ */
 export type ServerEvent =
   | { kind: "token"; sessionId: string; text: string }
   | { kind: "state"; sessionId: string; node?: string; item?: import("./types").ChatItem }

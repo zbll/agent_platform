@@ -25,7 +25,11 @@ interface InterruptPayload {
   resumption?: unknown;
 }
 
-/** 一次图运行的出口：事件发射器。 */
+/**
+ * 一次图运行的出口：事件发射器。
+ * 由传输层（WS server / 测试/CLI 客户端）提供，运行时只负责往上推事件，
+ * 不关心事件最终发到哪里。事件顺序：`token* → state* → interrupt? → done|error`。
+ */
 export type Emit = (ev: ServerEvent) => void;
 
 export interface AgentRuntimeOptions {
@@ -33,7 +37,16 @@ export interface AgentRuntimeOptions {
   dbPath?: string;
 }
 
-/** 把 langchain BaseMessage 序列化为对外 ChatItem。 */
+/**
+ * 把 langchain BaseMessage 序列化为对外 ChatItem。
+ *
+ * - `Human`→user、`AI`→assistant、其余→tool（system 预留）；
+ * - 非字符串 content 会 JSON 序列化（多模态/结构化内容兜底）；
+ * - AI 消息携带的 tool_calls 转成 `toolCalls` 数组（id/name/argsText）。
+ *
+ * @param m 任意 BaseMessage（langchain 内部形态）。
+ * @returns 前端可直接渲染的对外形态。
+ */
 export function serializeMessage(m: BaseMessage): ChatItem {
   const role = m instanceof HumanMessage ? "user" : m instanceof AIMessage ? "assistant" : "tool";
   const content = typeof m.content === "string" ? m.content : JSON.stringify(m.content);
@@ -50,7 +63,19 @@ export function serializeMessage(m: BaseMessage): ChatItem {
 
 /**
  * 运行时：会话生命周期 + 图的运行入口，产出统一事件流。
- * 会话/检查点持久化到 bun:sqlite；不依赖任何传输层（WS/stdio/未来 CLI 直接复用）。
+ *
+ * 职责 & 边界：
+ * - 会话/检查点持久化到 bun:sqlite（本实例内部共享一个库连接）；
+ * - **不依赖任何传输层**——WS 服务、冒烟脚本、未来 CLI 都通过
+ *   `invoke`/`resume` + 事件回调使用它；换传输只需换调用方。
+ * - 运行中会话用 `AbortController` 跟踪，`cancel` 中止对应运行。
+ *
+ * @example
+ * ```ts
+ * const runtime = new AgentRuntime(loadConfig(), { dbPath: ":memory:" });
+ * const session = runtime.createSession("/tmp/ws");
+ * await runtime.invoke(session.id, "你好", (ev) => ws.send(JSON.stringify(ev)));
+ * ```
  */
 export class AgentRuntime {
   private readonly sessions: SessionStore;
@@ -76,6 +101,12 @@ export class AgentRuntime {
 
   /* ---------------- 会话 ---------------- */
 
+  /**
+   * 新建一个会话（写入会话索引并返回元数据）。与会话绑定的对话状态按需惰性创建
+   * ——checkpoint 由第一次 invoke 时的 `graph.stream(configurable.thread_id)` 落库。
+   * @param workspace 会话工作区目录（决定工具沙箱边界）。
+   * @returns 新会话元数据（`id` 为 UUID，后续 API 的句柄）。
+   */
   createSession(workspace?: string): SessionMeta {
     const now = new Date().toISOString();
     const meta: SessionMeta = {
@@ -90,6 +121,7 @@ export class AgentRuntime {
     return meta;
   }
 
+  /** 列出全部会话元数据（按最近活跃倒序，喂给左侧列表）。 */
   listSessions(): SessionMeta[] {
     return this.sessions.list();
   }
@@ -101,11 +133,15 @@ export class AgentRuntime {
     return meta;
   }
 
+  /**
+   * 取会话全量回放：元数据 + 已序列化消息列表（`session.get` 的数据源）。
+   * @throws 会话不存在时抛错（由上层转错误响应）。
+   */
   async sessionState(sessionId: string): Promise<{ meta: SessionMeta; messages: ChatItem[] }> {
     return { meta: this.mustGet(sessionId), messages: await this.messages(sessionId) };
   }
 
-  /** 会话消息列表（便捷方法）。 */
+  /** 会话消息列表（便捷方法，等价于 `sessionState` 的 messages 部分）。 */
   async messages(sessionId: string): Promise<ChatItem[]> {
     const gs = await this.graph.getState({ configurable: { thread_id: sessionId } });
     return (gs.values.messages as BaseMessage[]).map(serializeMessage);
@@ -114,8 +150,11 @@ export class AgentRuntime {
   /* ---------------- 运行 ---------------- */
 
   /**
-   * 处理一次图 stream：识别 __interrupt__ 挂起，把节点级事件转给 emit。
-   * 约定：每遇到一次挂起 yield 一次，调用方据此区分「完成」与「等待审批」。
+   * 处理一次图 stream：识别 `__interrupt__` 挂起，把节点级事件转给 emit。
+   *
+   * 本质是一个按"挂起"分段的生成器——每遇到一次 interrupt **yield 一次**，
+   * 调用方据此区分「完成」与「等待审批」：yield 过 = 挂起待续，未 yield = 本轮结束。
+   * `cancel` 通过 `AbortController` 中止本次迭代。
    */
   private async *runGraph(
     sessionId: string,
@@ -156,7 +195,22 @@ export class AgentRuntime {
     }
   }
 
-  /** 发起一轮：插入用户消息并跑图直到结束或挂起。 */
+  /**
+   * 发起一轮运行：插入一条用户消息并跑图直到结束或挂起等待审批。
+   *
+   * @param sessionId 目标会话（须已 create）。
+   * @param content   本轮用户输入文本。
+   * @param emit      事件出口（token/state/interrupt/done/error 都经此推送）。
+   * @returns `finished=true` 本轮跑完；`false` 表示挂起在审批点（等 resume）。
+   *
+   * @example
+   * ```ts
+   * const out = await rt.invoke("session-1", "帮我记录一下", pushEvent);
+   * if (!out.finished) {
+   *   // 挂起在审批点：前端渲染审批卡片，之后调 rt.resume 带决策继续
+   * }
+   * ```
+   */
   async invoke(sessionId: string, content: string, emit: Emit): Promise<{ finished: boolean }> {
     const meta = this.mustGet(sessionId);
     meta.lastActiveAt = new Date().toISOString();
@@ -173,7 +227,12 @@ export class AgentRuntime {
     return { finished: !interrupted };
   }
 
-  /** 恢复：把用户决策传回挂起的 approve 节点继续。 */
+  /**
+   * 恢复：把用户审批决策传回挂起的 approve 节点，图从卡住处继续跑。
+   * `decision.allows` 之外的调用一律视为拒绝（见 approvalNode）。
+   *
+   * @returns 语义与 {invoke} 相同：`true` 本轮跑完，`false` 又挂到下一个审批点。
+   */
   async resume(
     sessionId: string,
     decision: ApprovalDecision,
@@ -187,15 +246,17 @@ export class AgentRuntime {
     return { finished: !interrupted };
   }
 
-  /** 中止当前运行。 */
+  /** 中止指定会话的当前运行（AbortController.abort；无副作用恢复幂等）。 */
   cancel(sessionId: string): void {
     this.running.get(sessionId)?.abort();
   }
 
+  /** 当前运行配置（冒烟脚本/自检用）。 */
   cfgOf(): AppConfig {
     return this.cfg;
   }
 
+  /** 已注册工具的对外元信息（`tools.list` 的数据源）。 */
   toolsInfo() {
     return listToolInfo();
   }

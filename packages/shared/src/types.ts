@@ -1,76 +1,178 @@
 /**
- * 领域模型（与 langgraph / langchain 无关的纯数据，供前后端共享）。
- * core 内部用 langchain BaseMessage 承载消息，对外序列化为这里的轻量 DTO。
+ * 领域模型：core 与桌面前端共享的纯数据类型。
+ *
+ * 本文件的类型与 langgraph / langchain 无关——core 内部用 langchain 的
+ * `BaseMessage` 承载对话消息，对外一律序列化为这里的轻量 DTO 再走 WS 协议。
+ * 前端只消费这些结构，不依赖任何运行框架的具体类型；协议因此保持稳定，
+ * 换任何客户端（桌面壳、CLI、测试脚本）都不用动核心。
+ *
+ * 地址：packages/shared（前后端经 workspace 依赖直接引用本文件源码）。
  */
 
-/** 工具风险等级：低风险自动放行，中高风险走用户审批。 */
+/**
+ * 工具风险等级。
+ * - `low`：只读/无害，自动放行（如 `web_fetch`）；
+ * - `medium`：有副作用，需用户审批（如写入工作区文件）；
+ * - `high`：高风险动作，审批后仍受沙箱强约束（预留，当前无内置工具使用）。
+ */
 export type RiskLevel = "low" | "medium" | "high";
 
-/** 一条等待审批的工具调用（发给前端做审批卡片）。 */
+/**
+ * 一条等待用户审批的工具调用（发给前端渲染「审批卡片」）。
+ *
+ * @example
+ * ```ts
+ * const call: PendingToolCall = {
+ *   id: "call_01GX...",
+ *   name: "write_memo",
+ *   args: { filename: "note.md", content: "备忘内容" },
+ *   risk: "medium",
+ *   reason: "写入工作区文件，属副作用操作，需确认",
+ * };
+ * ```
+ */
 export interface PendingToolCall {
+  /** 调用唯一标识（对应模型 `tool_calls` 里的 id），审批时据此放行/拒绝。 */
   id: string;
+  /** 工具名，取自工具注册表（如 `web_fetch`）。 */
   name: string;
+  /** 本次调用的参数（已按工具 schema 校验）。 */
   args: Record<string, unknown>;
+  /** 风险等级（由工具声明 + 审批策略评估得出）。 */
   risk: RiskLevel;
-  /** 为什么需要审批，展示用。 */
+  /** 为什么需要审批，仅用于前端展示。 */
   reason?: string;
 }
 
 /**
- * 审批决策。allows 里有的是放行的 callId，其余默认拒绝。
- * edited 预留：放行同时允许用户改写参数（M3 前端支持）。 */
+ * 用户对一批待审批调用的决策。
+ *
+ * `allows` 里列出的 callId 放行，其余一律视作「拒绝」——如此设计让前端
+ * 批量审批（勾选放行集）和"全部拒绝"（空数组）都走同一结构，后端无需
+ * 区分显式拒绝与默认拒绝。`edited` 预留"放行同时改写参数"能力（M3 前端支持）。
+ *
+ * @example 放行全部：
+ * ```ts
+ * const decision: ApprovalDecision = { allows: ["call_01", "call_02"] };
+ * ```
+ * @example 全部拒绝：
+ * ```ts
+ * const decision: ApprovalDecision = { allows: [] };
+ * ```
+ */
 export interface ApprovalDecision {
+  /** 放行的 callId 集合（未列出者均拒绝）。 */
   allows: string[];
+  /** 预留：调用名 → 改写后的参数（按 `name` 而非 `id` 区分）。 */
   edited?: Record<string, Record<string, unknown>>;
 }
 
-/** 挂起动作：要么是需要审批的工具调用，要么是要用户澄清的问题。 */
+/**
+ * 一次 interrupt 挂起动作：要么是需要审批的工具调用，要么是要用户澄清的问题。
+ * 经 `__interrupt__` 事件送达前端（挂起内容不落图状态，见 architecture.md §4.2）。
+ *
+ * @example
+ * ```ts
+ * const action: PendingAction = {
+ *   kind: "tool_approval",
+ *   calls: [], // PendingToolCall[] 数组，按具体动作填充
+ * };
+ * ```
+ */
 export type PendingAction =
   | { kind: "tool_approval"; calls: PendingToolCall[] }
   | { kind: "ask_user"; question: string; options?: string[] };
 
-/** 会话元数据（左侧会话列表展示）。 */
+/**
+ * 会话元数据（左侧会话列表 / 会话管理返回所需的全部展示字段）。
+ */
 export interface SessionMeta {
+  /** 会话 id（UUID），API 里传 workspace/会话操作的唯一句柄。 */
   id: string;
+  /** 会话标题，当前骨架恒为「新会话」（自动标题生成未做，见 roadmap）。 */
   title: string;
+  /** 创建时间（ISO 8601）。 */
   createdAt: string;
+  /** 最近活跃时间（ISO 8601），会话列表按此倒序。 */
   lastActiveAt: string;
+  /** 会话工作区目录（未指定时为 undefined，工具沙箱退化为进程 cwd）。 */
   workspace?: string;
+  /** 上下文消息条数；骨架恒为 0（统计逻辑未接）。 */
   contextCount: number;
 }
 
-/** 序列化后的单条消息。 */
+/**
+ * 序列化后的单条对话消息（对外的最小展示单元）。
+ *
+ * @example
+ * ```ts
+ * const item: ChatItem = {
+ *   role: "assistant",
+ *   content: "已为你执行完成。",
+ *   toolCalls: [{ id: "call_01", name: "write_memo", argsText: "{\"filename\":\"note.md\"}" }],
+ * };
+ * ```
+ */
 export interface ChatItem {
+  /** 消息角色（system 预留，当前协议暂不产出）。 */
   role: "user" | "assistant" | "tool" | "system";
+  /** 纯文本内容（非文本 content 会被 JSON 序列化后放入）。 */
   content: string;
+  /** assistant 消息携带的工具调用；其他角色通常为空。 */
   toolCalls?: ToolCallDto[];
-  /** 状态卡片前端需要画展开/收起，给个 hash 或 id。 */
+  /** 状态卡片前端画展开/收起用的稳定标识（预留，骨架未赋值）。 */
   id?: string;
 }
 
+/**
+ * 工具调用的对外开放形态：分发事件与历史消息里都用它承载一次调用。
+ */
 export interface ToolCallDto {
+  /** 调用 id（与 {PendingToolCall} 的 id 对应）。 */
   id: string;
+  /** 工具名。 */
   name: string;
+  /** 参数的 JSON 字符串（为便于 UI 直接展示）。 */
   argsText: string;
 }
 
-/** 结构化运行日志（工具开始/结束等），前端据此还原时间线。 */
+/**
+ * 工具生命周期事件载荷（`tool` 事件的 body）。
+ *
+ * @example
+ * ```ts
+ * const payload: ToolEventPayload = { kind: "start", callId: "call_01", name: "web_fetch", summary: "{\"url\":\"https://example.com\"}" };
+ * ```
+ */
 export type ToolEventPayload =
   | { kind: "start"; callId: string; name: string; summary: string }
   | { kind: "end"; callId: string; name: string; ok: boolean; summary: string };
 
+/**
+ * 结构化运行日志条目（`meta` 通道），前端据此还原会话时间线
+ * （工具调用开始/结束、审批授权/拒绝等）。
+ */
 export interface AgentMeta {
+  /** 事件发生时间（ISO 8601）。 */
   ts: string;
+  /** 日志类型：tool 工具事件 / annotate 标注 / log 普通日志。 */
   type: "tool" | "annotate" | "log";
+  /** type 为 `tool` 时的工具事件载荷。 */
   tool?: ToolEventPayload;
+  /** type 为 `annotate`/`log` 时的文本描述。 */
   text?: string;
 }
 
-/** 工具注册表对外暴露的元信息（例如前端展示可用工具、schema）。 */
+/**
+ * 工具注册表对外暴露的元信息（前端展示可用工具、参数 schema 用）。
+ */
 export interface ToolInfo {
+  /** 工具名（协议里 tool 事件的标识）。 */
   name: string;
+  /** 工具用途描述（会原样绑定给模型）。 */
   description: string;
-  /** args 的 JSON Schema。 */
+  /** 参数 JSON Schema（由 zod schema 转换而来）。 */
   parameters: Record<string, unknown>;
+  /** 工具声明的风险等级。 */
   risk: RiskLevel;
 }

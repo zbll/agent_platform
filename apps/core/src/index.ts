@@ -2,7 +2,22 @@ import { loadConfig } from "./config";
 import { AgentRuntime } from "./server/runtime";
 import { startServer } from "./server/server";
 
-/** core 入口：加载配置 → 构建运行时 → 起 WS 服务。 */
+/**
+ * core 入口：加载配置 → 构建运行时 → 起 WS 服务。
+ *
+ * 进程生命周期内
+ * 运行 `bun run core`（或 `bun --cwd apps/core start`）即执行本函数；
+ * 正常退出用 `run.cancel` 或 Ctrl-C（注册的 SIGINT/SIGTERM 处理器会先停服务）。
+ *
+ * @example
+ * ```bash
+ * # 零依赖冒烟（mock provider，无需 key/网络）
+ * bun run core
+ * # 接真实模型（OpenAI 兼容，如 DeepSeek）
+ * AGENT_MODEL_PROVIDER=openai-compatible AGENT_MODEL_NAME=deepseek-chat \
+ * AGENT_BASE_URL=https://api.deepseek.com AGENT_API_KEY=sk-xxx bun run core
+ * ```
+ */
 export function main() {
   const cfg = loadConfig();
   const runtime = new AgentRuntime(cfg);

@@ -50,6 +50,16 @@ interface SqlWriteRow {
 /** checkpoint_ns 默认值（与 langgraph 约定一致：v1 前为空串表示根命名空间）。 */
 const DEFAULT_NS = "";
 
+/**
+ * langgraph `BaseCheckpointSaver` 的 bun:sqlite 实现：持久化图状态与挂起写入。
+ *
+ * 用途：让会话在进程重启/崩溃后仍能从 checkpoint 恢复（thread_id = 会话 id）。
+ * 用法（配合 buildGraph）：
+ * ```ts
+ * const db = openDatabase("~/.agent-platform/agent.db");
+ * const graph = buildGraph(model, new BunSqliteCheckpointer(db));
+ * ```
+ */
 export class BunSqliteCheckpointer extends BaseCheckpointSaver {
   constructor(private db: Database) {
     super();
@@ -132,6 +142,12 @@ export class BunSqliteCheckpointer extends BaseCheckpointSaver {
     return q.all(threadId, ns, checkpointId);
   }
 
+  /**
+   * 取某个 checkpoint 元组（langgraph 恢复会话的入口）：
+   * 指定 checkpoint_id 取定点快照，否则取该 thread 的最新一条并带上挂起写入。
+   * @param config 需含 `configurable.thread_id`；可带 `checkpoint_id`/`checkpoint_ns` 定位。
+   * @returns 快照元组；线程不存在返回 `undefined`。
+   */
   async getTuple(config: RunnableConfig): Promise<CheckpointTuple | undefined> {
     const threadId = this.tid(config);
     const checkpointNs = this.ns(config);
@@ -184,6 +200,10 @@ export class BunSqliteCheckpointer extends BaseCheckpointSaver {
     };
   }
 
+  /**
+   * 遍历 checkpoint（langgraph 版 `list_chunks`）：默认全库扫描。
+   * @param options 支持 `before`（仅取更旧的）、`filter`（元数据过滤）、`limit` 截断。
+   */
   async *list(
     config: RunnableConfig,
     options?: CheckpointListOptions,
@@ -228,6 +248,11 @@ export class BunSqliteCheckpointer extends BaseCheckpointSaver {
     }
   }
 
+  /**
+   * 写入一个 checkpoint（每个图步骤结束落一次盘）。
+   * 幂等：同 (thread, ns, id) 重复写入按 `ON CONFLICT ... DO UPDATE` 覆盖。
+   * @returns 新 checkpoint 的指向配置（后续步骤把 `checkpoint_id` 挂在 config 上）。
+   */
   async put(
     config: RunnableConfig,
     checkpoint: Checkpoint,
@@ -269,6 +294,11 @@ export class BunSqliteCheckpointer extends BaseCheckpointSaver {
     };
   }
 
+  /**
+   * 写入挂起的通道写入（interrupt 前后节点的部分写入在此暂存）。
+   * 每个 (task_id, channel) 的写入键序由 langgraph 的 `WRITES_IDX_MAP` 决定，
+   * 保证与 `MemorySaver` 语义一致。
+   */
   async putWrites(
     config: RunnableConfig,
     writes: PendingWrite[],
@@ -320,6 +350,7 @@ export class BunSqliteCheckpointer extends BaseCheckpointSaver {
     );
   }
 
+  /** 删除某线程的全部 checkpoint（会话删除/重置时用）。 */
   async deleteThread(threadId: string): Promise<void> {
     this.db.query(`DELETE FROM checkpoints WHERE thread_id = ?`).run(threadId);
     this.db.query(`DELETE FROM checkpoint_writes WHERE thread_id = ?`).run(threadId);
