@@ -1,4 +1,4 @@
-import { loadConfig } from "./config";
+import { loadConfig, readConfigFile } from "./config";
 import { AgentRuntime } from "./server/runtime";
 import { startServer } from "./server/server";
 
@@ -19,7 +19,8 @@ import { startServer } from "./server/server";
  * ```
  */
 export function main() {
-  const cfg = loadConfig();
+  // 持久化配置（设置页写入的 config.toml）叠加在环境变量之上。
+  const cfg = loadConfig(process.env, readConfigFile());
   const runtime = new AgentRuntime(cfg);
   const server = startServer(cfg, runtime);
 

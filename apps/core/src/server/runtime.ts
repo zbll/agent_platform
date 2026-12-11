@@ -6,14 +6,15 @@ import type {
   ApprovalDecision,
   ChatItem,
   PendingAction,
+  ProviderConfig,
   ServerEvent,
   SessionMeta,
   ToolEventPayload,
 } from "@agent-platform/shared";
 
 import { buildGraph, TOKEN_SINK_KEY, TOOL_SINK_KEY } from "../agent/graph";
-import { createChatModel } from "../providers/factory";
-import { loadConfig, type AppConfig } from "../config";
+import { createChatModel, hasProviderCredentials } from "../providers/factory";
+import { loadConfig, writeConfigFile, type AppConfig } from "../config";
 import { listToolInfo } from "../tools/registry";
 import { BunSqliteCheckpointer } from "../store/checkpointer";
 import { openDatabase } from "../store/db";
@@ -83,13 +84,13 @@ const DEFAULT_SESSION_TITLE = "新会话";
  */
 export class AgentRuntime {
   private readonly sessions: SessionStore;
-  private readonly graph: ReturnType<typeof buildGraph>;
+  private graph: ReturnType<typeof buildGraph>;
   private readonly db: Database;
   /** 运行中的会话 → 中止控制器（供 cancel 使用）。 */
   private readonly running = new Map<string, AbortController>();
 
   constructor(
-    private readonly cfg: AppConfig,
+    private cfg: AppConfig,
     opts?: AgentRuntimeOptions,
   ) {
     this.db = openDatabase(opts?.dbPath ?? cfg.dbPath);
@@ -271,6 +272,60 @@ export class AgentRuntime {
   /** 当前运行配置（冒烟脚本/自检用）。 */
   cfgOf(): AppConfig {
     return this.cfg;
+  }
+
+  /** 设置页展示用：当前 provider 配置（不含 key 值）。 */
+  configInfo(): ProviderConfig {
+    const keyEnv = this.cfg.apiKeyEnvName ?? "AGENT_API_KEY";
+    return {
+      provider: this.cfg.provider,
+      model: this.cfg.model,
+      baseUrl: this.cfg.baseUrl,
+      apiKeyEnvName: keyEnv,
+      keySet: Boolean(process.env[keyEnv]),
+    };
+  }
+
+  /** 检查当前 provider 凭据是否就绪（mock/ollama 恒可用）。 */
+  configCheck(): { ok: boolean; message: string } {
+    if (hasProviderCredentials(this.cfg)) return { ok: true, message: "凭据已就绪" };
+    const keyEnv = this.cfg.apiKeyEnvName ?? "AGENT_API_KEY";
+    return { ok: false, message: `缺少环境变量 ${keyEnv}（或在设置页填入 key）` };
+  }
+
+  /**
+   * 应用新 provider 配置并**即时生效**：注入 key（仅运行时，不落盘）→
+   * 校验 provider → 重建模型与图 → 持久化 config.toml。既有会话经同一
+   * checkpointer 保留；有任务运行中时拒绝切换。
+   * @throws 有任务运行中 / provider 非法时报错。
+   */
+  applyProviderConfig(
+    input: {
+      provider: string;
+      model: string;
+      baseUrl?: string;
+      apiKeyEnvName?: string;
+      apiKey?: string;
+    },
+    opts?: { configPath?: string },
+  ): ProviderConfig {
+    if (this.running.size > 0) {
+      throw new Error("有任务正在运行，请完成或取消后再切换模型");
+    }
+    const keyEnv = input.apiKeyEnvName ?? this.cfg.apiKeyEnvName ?? "AGENT_API_KEY";
+    if (input.apiKey) process.env[keyEnv] = input.apiKey;
+    const cfg: AppConfig = {
+      ...this.cfg,
+      provider: input.provider,
+      model: input.model,
+      baseUrl: input.baseUrl,
+      apiKeyEnvName: keyEnv,
+    };
+    const model = createChatModel(cfg); // 非法 provider 在此抛错，不会落盘
+    this.graph = buildGraph(model, new BunSqliteCheckpointer(this.db));
+    this.cfg = cfg;
+    writeConfigFile(cfg, opts?.configPath);
+    return this.configInfo();
   }
 
   /** 已注册工具的对外元信息（`tools.list` 的数据源）。 */

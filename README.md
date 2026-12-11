@@ -31,6 +31,7 @@ bun run core       # 启动 core WS 服务（默认 127.0.0.1:8765，provider=mo
 | `AGENT_BASE_URL` | 无 | OpenAI 兼容端点等 baseURL |
 | `AGENT_API_KEY` | 无 | API key（也可用 `AGENT_API_KEY_ENV` 指定其他变量名） |
 | `AGENT_DB_PATH` | `~/.agent-platform/agent.db` | 会话与 checkpoint 持久化路径 |
+| `AGENT_CONFIG_PATH` | `~/.agent-platform/config.toml` | 配置文件（设置页写入 provider/model 等；`[model]` 段，key 永不落盘） |
 | `AGENT_HOST` / `AGENT_PORT` | `127.0.0.1` / `8765` | WS 服务监听地址 |
 
 ### 接入 DeepSeek（OpenAI 兼容端点）
@@ -62,5 +63,6 @@ bun script/deepseek-smoke.ts
 - [x] M1 WebSocket JSON-RPC 服务：会话 / 发起 / 审批恢复
 - [x] M2 真实 provider 接入（OpenAI 兼容已用 DeepSeek 验证；anthropic / ollama 已实现待验）
 - [x] M2 bun:sqlite 持久化 checkpointer + 会话索引（跨重启可恢复）
-- [ ] M2 剩余：MCP 集成、配置文件化（config.toml）
+- [x] M2 配置文件化（config.toml：provider/模型可经前端设置页保存并即时生效，key 不入盘）
+- [ ] M2 剩余：MCP 集成
 - [ ] M3 桌面壳 + 前端 UI

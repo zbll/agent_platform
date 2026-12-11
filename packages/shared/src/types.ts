@@ -176,3 +176,17 @@ export interface ToolInfo {
   /** 工具声明的风险等级。 */
   risk: RiskLevel;
 }
+
+/**
+ * 当前 provider 配置（设置页展示/保存的数据源；**key 值从不回传**）。
+ */
+export interface ProviderConfig {
+  provider: string;
+  model: string;
+  /** OpenAI 兼容端点等 baseURL（可空）。 */
+  baseUrl?: string;
+  /** key 所在环境变量名（如 `AGENT_API_KEY`）。 */
+  apiKeyEnvName: string;
+  /** 该环境变量当前是否已设置（供"检查凭据"用）。 */
+  keySet: boolean;
+}

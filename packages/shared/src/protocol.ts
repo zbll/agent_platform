@@ -76,6 +76,28 @@ export const zRequest = z.discriminatedUnion("method", [
     method: z.literal("run.cancel"),
     params: z.object({ sessionId: z.string() }),
   }),
+  z.object({
+    id: zId,
+    method: z.literal("config.get"),
+    params: z.object({}).optional(),
+  }),
+  z.object({
+    id: zId,
+    method: z.literal("config.check"),
+    params: z.object({}).optional(),
+  }),
+  z.object({
+    id: zId,
+    method: z.literal("config.set"),
+    params: z.object({
+      provider: z.string(),
+      model: z.string(),
+      baseUrl: z.string().optional(),
+      apiKeyEnvName: z.string().optional(),
+      /** 仅运行时注入（注入进程环境变量），**绝不落盘**。 */
+      apiKey: z.string().optional(),
+    }),
+  }),
 ]);
 
 /** 具体的一条合法请求（`zRequest.safeParse` 通过后即为该类型）。 */

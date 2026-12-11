@@ -1,15 +1,22 @@
 /**
- * 运行时配置：全部来自环境变量（骨架阶段不做配置文件，见 roadmap "M2 剩余：配置化 config.toml"）。
+ * 运行时配置：环境变量为准，另支持 `~/.agent-platform/config.toml` 持久化。
  *
- * 配置读取集中在同一个函数里，所有下游（provider 工厂、WS 服务、数据库路径）都从
- * {loadConfig} 的结果取数；新增配置项只需在这里加一个环境变量映射 + 默认值。
+ * 读取顺序（前高后低，均可按需覆盖）：
+ * - 环境变量显式设置（process.env）最高优先；
+ * - 配置文件 `[model]` 字段（设置页写入）次之；
+ * - 内置默认值兜底。
  *
- * API key 一律走环境变量、不进配置文件/代码/提交（安全要求，见 AGENTS.md）：
- * - 默认从 `AGENT_API_KEY` 读；
- * - 需要换变量名时用 `AGENT_API_KEY_ENV`（比如不同 provider 各持一个 key）。
+ * 安全要求：**API key 永不落盘**——配置文件只存 provider / model / base_url /
+ * api_key_env（环境变量名），key 本身只存在于环境变量，或在设置页填写后注入
+ * 运行时内存（不回写文件）。
  */
 
-/** 运行期配置快照（一次 loadConfig 的产物，结构上是 plain object）。 */
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { dirname, join } from "node:path";
+import { parse as parseToml, stringify as stringifyToml } from "smol-toml";
+
+/** 运行期配置快照（一次 loadConfig/applyConfig 的产物）。 */
 export interface AppConfig {
   /**
    * 模型 provider 名，决定工厂用哪个实现：
@@ -25,7 +32,7 @@ export interface AppConfig {
    * 默认 `AGENT_API_KEY`，可用 `AGENT_API_KEY_ENV` 覆盖。
    */
   apiKeyEnvName?: string;
-  /** WS 服务监听地址。骨架默认仅回环 `127.0.0.1`（安全边界，见 architecture.md）。 */
+  /** WS 服务监听地址。默认仅回环（安全边界）。 */
   host: string;
   /** WS 服务监听端口，合法范围 0–65535。 */
   port: number;
@@ -33,35 +40,79 @@ export interface AppConfig {
   dbPath: string;
 }
 
-/** 默认数据库位置：`~/.agent-platform/agent.db`（目录不存在会自动创建）。 */
+/** 持久化的 `[model]` 段（与 AppConfig 中可写回磁盘的子集对应）。 */
+export interface PersistedModel {
+  provider?: string;
+  model?: string;
+  base_url?: string;
+  api_key_env?: string;
+}
+
+/** 默认数据库位置：`~/.agent-platform/agent.db`。 */
 export const DEFAULT_DB_PATH = "~/.agent-platform/agent.db";
 
+/** 默认配置文件位置：`~/.agent-platform/config.toml`。 */
+export const DEFAULT_CONFIG_PATH = "~/.agent-platform/config.toml";
+
+/** 展开 `~` 前缀到用户主目录。 */
+function resolveHome(p: string): string {
+  return p.startsWith("~/") ? join(homedir(), p.slice(2)) : p;
+}
+
 /**
- * 从环境变量装载配置，未设置时用默认值。
- *
- * @param env 环境变量快照（默认 `process.env`，测试可传入自定义对象隔离）。
- * @returns 规范化后的 {AppConfig}。
- * @throws 当 `AGENT_PORT` 不是 0–65535 的整数时抛错（提前暴露手滑的配置）。
- *
- * @example
- * ```ts
- * // AGENT_MODEL_PROVIDER=openai-compatible AGENT_MODEL_NAME=deepseek-chat
- * // AGENT_BASE_URL=https://api.deepseek.com AGENT_API_KEY=sk-xxx bun run core
- * const cfg = loadConfig(); // provider="openai-compatible", model="deepseek-chat", ...
- * ```
+ * 读取配置文件里的 `[model]` 段。文件不存在返回空对象；
+ * 存在但非法（TOML 语法错误）则抛错，避免静默忽略手误。
  */
-export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
+export function readConfigFile(path: string = DEFAULT_CONFIG_PATH): PersistedModel {
+  const resolved = resolveHome(path);
+  let raw: string;
+  try {
+    raw = readFileSync(resolved, "utf8");
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === "ENOENT") return {};
+    throw new Error(`读取配置文件失败: ${resolved}: ${(err as Error).message}`);
+  }
+  try {
+    const data = parseToml(raw) as { model?: PersistedModel };
+    return data.model ?? {};
+  } catch (err) {
+    throw new Error(`解析配置文件失败: ${resolved}: ${(err as Error).message}`);
+  }
+}
+
+/**
+ * 把 provider/model/baseUrl/apiKeyEnvName 写入配置文件（`[model]` 段）。
+ * **绝不写入 apiKey**。目录不存在时自动创建。
+ */
+export function writeConfigFile(cfg: Pick<AppConfig, "provider" | "model" | "baseUrl" | "apiKeyEnvName">, path: string = DEFAULT_CONFIG_PATH): void {
+  const resolved = resolveHome(path);
+  mkdirSync(dirname(resolved), { recursive: true });
+  const model: PersistedModel = { provider: cfg.provider, model: cfg.model };
+  if (cfg.baseUrl) model.base_url = cfg.baseUrl;
+  if (cfg.apiKeyEnvName && cfg.apiKeyEnvName !== "AGENT_API_KEY") model.api_key_env = cfg.apiKeyEnvName;
+  writeFileSync(resolved, stringifyToml({ model }), "utf8");
+}
+
+/**
+ * 从环境变量装载配置（默认值见下），可选叠加持久化文件（文件字段覆盖默认值，环境变量仍最高）。
+ * @param env 环境变量快照（默认 `process.env`，测试可传入自定义对象隔离）。
+ * @param file 可选：`readConfigFile()` 的结果，合并优先级低于 env。
+ * @returns 规范化后的 {AppConfig}。
+ * @throws 当 `AGENT_PORT` 不是 0–65535 的整数时抛错。
+ */
+export function loadConfig(env: NodeJS.ProcessEnv = process.env, file?: PersistedModel): AppConfig {
   const port = Number(env.AGENT_PORT ?? 8765);
   if (!Number.isInteger(port) || port < 0 || port > 65535) {
     throw new Error(`AGENT_PORT 非法: ${env.AGENT_PORT}`);
   }
-  return {
-    provider: env.AGENT_MODEL_PROVIDER ?? "mock",
-    model: env.AGENT_MODEL_NAME ?? "mock-default",
-    baseUrl: env.AGENT_BASE_URL,
-    apiKeyEnvName: env.AGENT_API_KEY_ENV ?? "AGENT_API_KEY",
+  const cfg: AppConfig = {
+    provider: env.AGENT_MODEL_PROVIDER ?? file?.provider ?? "mock",
+    model: env.AGENT_MODEL_NAME ?? file?.model ?? "mock-default",
+    baseUrl: env.AGENT_BASE_URL ?? file?.base_url,
+    apiKeyEnvName: env.AGENT_API_KEY_ENV ?? file?.api_key_env ?? "AGENT_API_KEY",
     host: env.AGENT_HOST ?? "127.0.0.1",
     port,
     dbPath: env.AGENT_DB_PATH ?? DEFAULT_DB_PATH,
   };
+  return cfg;
 }
