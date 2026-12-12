@@ -106,13 +106,15 @@ const mcpRowFromInfo = (s: McpServerInfo): McpRow => ({
 
 /** 设置页：左侧大类（模型 / MCP 服务），右侧对应内容。 */
 export function SettingsDialog(props: SettingsDialogProps) {
-  const { open, onOpenChange, getConfig, saveProfiles, checkConfig, getMcp, saveMcp } = props;
+  const { open, onOpenChange, getConfig, saveProfiles, listModels, getMcp, saveMcp } = props;
   const [tab, setTab] = useState<Tab>("model");
   const [profiles, setProfiles] = useState<ProfileRow[]>([]);
   const [activeName, setActiveName] = useState<string | null>(null);
   const [mcpRows, setMcpRows] = useState<McpRow[]>([]);
   const [notice, setNotice] = useState<{ kind: "ok" | "err"; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
+  const [checking, setChecking] = useState(false);
+  const [checkMsg, setCheckMsg] = useState<{ kind: "ok" | "err"; text: string } | null>(null);
 
   // 二级编辑弹窗
   const [profileEdit, setProfileEdit] = useState<{ index: number; draft: ProfileRow; apiKey: string } | null>(null);
@@ -179,6 +181,7 @@ export function SettingsDialog(props: SettingsDialogProps) {
       index >= 0
         ? { ...profiles[index] }
         : { name: `配置${profiles.length + 1}`, provider: "mock", model: "", baseUrl: "", hasKey: false };
+    setCheckMsg(null);
     setProfileEdit({ index, draft, apiKey: "" });
   };
 
@@ -224,16 +227,27 @@ export function SettingsDialog(props: SettingsDialogProps) {
     }
   };
 
+  /** 检查当前编辑配置档的凭据：用该档已保存的 key 尝试拉模型列表。 */
   const doCheck = async () => {
-    setBusy(true);
-    setNotice(null);
+    if (!profileEdit) return;
+    setChecking(true);
+    setCheckMsg(null);
     try {
-      const r = await checkConfig();
-      setNotice({ kind: r.ok ? "ok" : "err", text: r.message });
+      const name = profileEdit.draft.name.trim();
+      const r = await listModels({
+        provider: profileEdit.draft.provider,
+        baseUrl: profileEdit.draft.baseUrl.trim() || undefined,
+        profileName: name || undefined,
+      });
+      setCheckMsg(
+        r.error
+          ? { kind: "err", text: `检查失败：${r.error}` }
+          : { kind: "ok", text: `连接正常，可用模型 ${r.models.length} 个` },
+      );
     } catch (e) {
-      setNotice({ kind: "err", text: (e as Error).message });
+      setCheckMsg({ kind: "err", text: (e as Error).message });
     } finally {
-      setBusy(false);
+      setChecking(false);
     }
   };
 
@@ -518,10 +532,15 @@ export function SettingsDialog(props: SettingsDialogProps) {
                     placeholder={profileEdit.draft.hasKey ? "已保存（留空则不修改）" : "未配置"}
                     className="flex-1"
                   />
-                  <Button variant="outline" onClick={doCheck} disabled={busy}>
-                    检查凭据
+                  <Button variant="outline" onClick={() => void doCheck()} disabled={busy || checking}>
+                    {checking ? "检查中…" : "检查凭据"}
                   </Button>
                 </div>
+                {checkMsg && (
+                  <p className={cn("text-xs", checkMsg.kind === "ok" ? "text-emerald-600" : "text-red-600")}>
+                    {checkMsg.text}
+                  </p>
+                )}
               </div>
             </div>
           )}
