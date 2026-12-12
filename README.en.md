@@ -172,7 +172,6 @@ bundled runtime or an absolute path.
 - Changes: [CHANGELOG.md](CHANGELOG.md).
 - Questions and suggestions: open a GitHub issue.
 - Security reports: follow [SECURITY.md](SECURITY.md); do not open a public issue.
-- Participation is subject to [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md).
 
 ## License
 

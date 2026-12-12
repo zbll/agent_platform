@@ -161,7 +161,6 @@ AGENT_WS_TOKEN=your-token ./apps/core/dist/agent-core
 - 变更记录见 [CHANGELOG.md](CHANGELOG.md)。
 - 问题与建议可通过 GitHub issue 反馈。
 - 安全漏洞请按 [SECURITY.md](SECURITY.md) 私密报告，不要公开 issue。
-- 参与本项目即表示同意遵守 [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md)。
 
 ## 许可证
 

@@ -84,7 +84,3 @@ bun run sidecar         # 编译单文件 sidecar
 ## 报告安全问题
 
 请勿公开披露漏洞，按 [SECURITY.md](SECURITY.md) 的流程私密报告。
-
-## 行为准则
-
-参与本项目即表示同意遵守 [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md)。
