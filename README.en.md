@@ -168,10 +168,13 @@ bundled runtime or an absolute path.
 
 ## Feedback
 
-- Development setup, style, and commit conventions: [CONTRIBUTING.md](CONTRIBUTING.md).
+- Issues, suggestions, and pull requests are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md) for setup and commit conventions.
 - Changes: [CHANGELOG.md](CHANGELOG.md).
-- Questions and suggestions: open a GitHub issue.
 - Security reports: follow [SECURITY.md](SECURITY.md); do not open a public issue.
+
+## Disclaimer
+
+This project is for personal learning and technical research only. It is not production-grade software and comes with no guarantee of availability, correctness, or stability. The software and any artifacts it produces (including but not limited to generated code, text, files, and tool-call results) are provided "as is" and may contain errors or omissions. The author accepts no liability for any direct or indirect loss arising from the use of this project or its outputs. Evaluate the risks yourself and comply with applicable laws and third-party terms of service.
 
 ## License
 
