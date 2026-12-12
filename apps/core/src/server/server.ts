@@ -3,7 +3,7 @@ import type { ServerWebSocket } from "bun";
 import { zRequest, type RPCRequest, type RPCResponse, type ServerEvent } from "@agent-platform/shared";
 
 import type { AppConfig } from "../config";
-import { AgentRuntime } from "./runtime";
+import type { AgentRuntime } from "./runtime";
 
 /** 建连时的连接级元数据（`Bun.serve` 的 data 载荷）。 */
 export interface WsPeer {

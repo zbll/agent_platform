@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useReducer, useRef } from "react";
 import type {
-  ApprovalDecision,
   ChatItem,
   ContextStats,
   McpServerConfig,
@@ -193,7 +192,8 @@ export function useAgent() {
   }, [state.activeId]);
 
   useEffect(() => {
-    const client = (clientRef.current ??= new AgentClient());
+    if (!clientRef.current) clientRef.current = new AgentClient();
+    const client = clientRef.current;
     client.onEvent = (ev: ServerEvent) => {
       // 只处理当前激活会话的事件（会话级元数据事件除外）。
       const active = activeIdRef.current;

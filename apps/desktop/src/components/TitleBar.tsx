@@ -40,6 +40,7 @@ export function TitleBar() {
 
   return (
     <header className="flex h-9 shrink-0 select-none items-center border-b bg-background">
+      {/* biome-ignore lint/a11y/noStaticElementInteractions: 拖动区域双击最大化是桌面端惯例，键盘用户使用右侧窗口按钮 */}
       <div
         data-tauri-drag-region
         className="flex min-w-0 flex-1 items-center gap-2 self-stretch px-3"

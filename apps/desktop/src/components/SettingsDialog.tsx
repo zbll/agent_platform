@@ -76,6 +76,7 @@ export function SettingsDialog(props: SettingsDialogProps) {
 
   const navItem = (target: SettingsTab, label: string, icon: ReactNode) => (
     <button
+      type="button"
       onClick={() => setTab(target)}
       className={cn(
         "flex w-full items-center gap-2 whitespace-nowrap rounded-md px-2.5 py-1.5 text-left text-sm",

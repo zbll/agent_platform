@@ -1,4 +1,4 @@
-import { type ZodTypeAny } from "zod";
+import type { ZodTypeAny } from "zod";
 import { zodToJsonSchema } from "zod-to-json-schema";
 import type { RiskLevel, ToolInfo } from "@agent-platform/shared";
 

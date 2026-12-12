@@ -22,7 +22,7 @@ export function ModelPane(props: {
         const isActive = p.name === activeName;
         return (
           <div
-            key={i}
+            key={p.name}
             className={cn(
               "flex items-center gap-2 rounded-md border p-2.5",
               isActive && "border-primary/50 bg-accent/40",

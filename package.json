@@ -1,7 +1,13 @@
 {
   "name": "agent-platform",
+  "version": "0.1.0",
   "private": true,
   "type": "module",
+  "license": "MIT",
+  "packageManager": "bun@1.4.5",
+  "engines": {
+    "bun": ">=1.4.0"
+  },
   "workspaces": ["apps/*", "packages/*"],
   "scripts": {
     "core": "bun run --cwd apps/core start",
@@ -10,9 +16,19 @@
     "shell": "bun run --cwd apps/desktop dev:shell",
     "shell:portable": "bun run --cwd apps/desktop build:portable",
     "shell:build": "bun run --cwd apps/desktop build:shell",
-    "test": "bun test"
+    "test": "bun test",
+    "test:coverage": "bun test --coverage",
+    "typecheck": "bun run typecheck:core && bun run typecheck:desktop",
+    "typecheck:core": "tsc --noEmit -p apps/core/tsconfig.json",
+    "typecheck:desktop": "tsc --noEmit -p apps/desktop/tsconfig.json",
+    "lint": "biome lint .",
+    "check": "bun run typecheck && bun run lint && bun test",
+    "e2e": "playwright test",
+    "e2e:install": "playwright install chromium"
   },
   "devDependencies": {
+    "@biomejs/biome": "^2.6.10",
+    "@playwright/test": "^1.66.0",
     "@types/bun": "latest",
     "typescript": "^5.9.3"
   }

@@ -92,6 +92,7 @@ export function SessionRow({
   return (
     <div className={cn("group flex items-center rounded-md hover:bg-accent", active && "bg-accent")}>
       <button
+        type="button"
         onClick={() => onSwitch(session.id)}
         className="min-w-0 flex-1 px-2 py-1.5 text-left text-sm"
         title={session.title}

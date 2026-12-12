@@ -3,7 +3,7 @@
   "configurations": [
     {
       "name": "desktop",
-      "runtimeExecutable": "C:\\Users\\ZBoolean\\AppData\\Local\\pnpm\\bin\\bun.CMD",
+      "runtimeExecutable": "bun",
       "runtimeArgs": ["run", "--cwd", "apps/desktop", "dev"],
       "port": 5173
     }

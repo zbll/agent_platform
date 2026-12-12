@@ -12,7 +12,9 @@
 
 ```bash
 bun install
-bun test                  # 全部单测（bun:test，位于 apps/core/test）
+bun test                  # 全部单测（bun:test；core 在 apps/core/test，前端 lib 在 apps/desktop/test）
+bun run check             # typecheck + biome lint + bun test
+bun run e2e               # Playwright 端到端（首次先 bun run e2e:install）
 bunx tsc --noEmit -p apps/core/tsconfig.json   # 类型检查
 bunx tsc --noEmit -p apps/desktop/tsconfig.json # 前端类型检查
 AGENT_DB_PATH=:memory: bun run core           # 启动 WS 服务（默认 mock provider）
@@ -58,8 +60,9 @@ provider 默认由环境变量配置：`AGENT_MODEL_PROVIDER`（mock/openai-comp
 
 ## 新增改动时的检查清单
 
-- [ ] `apps/core/test/` 下加对应单测（图的审批闭环、sandbox 边界、协议 schema）
-- [ ] `bun test` 与 core/desktop 的 `tsc --noEmit` 全绿
+- [ ] `apps/core/test/` 或 `apps/desktop/test/` 下加对应单测（图的审批闭环、sandbox 边界、协议 schema、前端纯函数）
+- [ ] `bun run check` 全绿（typecheck + biome lint + test）
+- [ ] 涉及 UI / 前端流程时跑一次 `bun run e2e`
 - [ ] 若动了协议（`packages/shared/src/protocol.ts`），同步 smoke 脚本与前端（如已建）
 - [ ] 若动了壳或 sidecar，跑一次 `bun run shell`（窗口能连上、关窗后无残留进程）；改了动态依赖再跑 `bun run sidecar`
 - [ ] 设计文档 `docs/architecture.md` 与技术现状保持一致（已删通道/已实现的功能及时同步）

@@ -36,9 +36,9 @@ export function ToolGroupCard({ calls }: { calls: ToolGroupCall[] }) {
         <ChevronRight className="size-3.5 shrink-0 text-muted-foreground transition-transform group-open:rotate-90" />
       </summary>
       <div className="space-y-1 border-t p-1.5">
-        {calls.map(({ call, result }, index) => (
+        {calls.map(({ call, result }) => (
           <ToolCard
-            key={`${call.id || "call"}-${index}`}
+            key={call.id}
             name={call.name}
             summary={summarizeArgs(call.argsText)}
             status={result ? statusFromResult(call.name, result.content) : "pending"}

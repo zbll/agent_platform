@@ -1,4 +1,4 @@
-import { Database } from "bun:sqlite";
+import type { Database } from "bun:sqlite";
 import type { SessionMeta } from "@agent-platform/shared";
 
 // 会话索引存储：左侧会话列表的数据源。

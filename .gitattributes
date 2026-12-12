@@ -1,0 +1,11 @@
+* text=auto eol=lf
+
+*.png binary
+*.ico binary
+*.icns binary
+*.db binary
+*.woff binary
+*.woff2 binary
+
+bun.lock text eol=lf
+Cargo.lock text eol=lf

@@ -1,6 +1,14 @@
 # Agent Platform
 
-类似 Claude Code 的通用办公 agent 桌面应用。
+简体中文 | [English](README.en.md)
+
+[![CI](https://github.com/zbll/agent_platform/actions/workflows/ci.yml/badge.svg)](https://github.com/zbll/agent_platform/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+[![Release](https://img.shields.io/github/v/release/zbll/agent_platform)](https://github.com/zbll/agent_platform/releases)
+
+类似 Claude Code 的通用办公 agent 桌面应用：本地 LangGraph agent + Tauri 2 桌面壳。
+
+![界面截图](docs/assets/screenshot.png)
 
 架构设计见 [docs/architecture.md](docs/architecture.md)。
 
@@ -18,7 +26,9 @@ packages/
 
 ```bash
 bun install        # 安装全部 workspace 依赖
-bun test           # 运行测试（core 里的图/工具单测）
+bun test           # 运行测试（core 图/工具单测 + 前端 lib 单测）
+bun run check      # typecheck + lint + test
+bun run e2e        # Playwright 端到端（首次先 bun run e2e:install）
 bun run core       # 启动 core WS 服务（默认 127.0.0.1:8765，provider=mock 无需 key）
 bun run desktop    # 启动前端 dev server（http://localhost:5173）
 bun run shell      # 启动 Tauri 桌面壳（需 Rust + MSVC Build Tools；自动编译 sidecar）
@@ -144,3 +154,15 @@ AGENT_WS_TOKEN=your-token ./apps/core/dist/agent-core
 - [x] M3 Tauri 2 桌面壳：sidecar 启动 / 临时端口 / token 与 URL 注入 / 退出回收
 - [ ] M3 剩余：安装包打包与验收（release + sidecar 已实跑；本机网络无法拉取 WiX/NSIS，安装包待补）
 - [ ] M4 剩余：MCP http/sse 与 `.mcp.json` 沿用
+
+## 反馈与问题
+
+- 开发环境、代码规范与提交约定见 [CONTRIBUTING.md](CONTRIBUTING.md)。
+- 变更记录见 [CHANGELOG.md](CHANGELOG.md)。
+- 问题与建议可通过 GitHub issue 反馈。
+- 安全漏洞请按 [SECURITY.md](SECURITY.md) 私密报告，不要公开 issue。
+- 参与本项目即表示同意遵守 [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md)。
+
+## 许可证
+
+[MIT](LICENSE) © 2026 zbll

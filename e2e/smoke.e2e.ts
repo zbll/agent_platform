@@ -1,0 +1,34 @@
+import { mkdirSync } from "node:fs";
+import { expect, test } from "@playwright/test";
+
+/**
+ * 冒烟闭环：新建会话 → 发送需要工具的指令 → 审批 → 拿到工具结果与最终答复。
+ *
+ * 使用 mock provider，不需要网络或 API Key；工作区用仓库内相对路径，
+ * 避免截图中出现本机绝对路径。
+ */
+test("mock 闭环：新建会话、审批工具并完成回复", async ({ page }) => {
+  mkdirSync(".tmp/e2e-workspace", { recursive: true });
+
+  await page.goto("/");
+  await expect(page.getByText("Agent Platform").first()).toBeVisible();
+
+  await page.getByRole("button", { name: "新建" }).click();
+  await page.getByPlaceholder("工作区目录（可选）").fill(".tmp/e2e-workspace");
+  await page.getByRole("button", { name: "创建", exact: true }).click();
+
+  const composer = page.getByPlaceholder("输入消息，Enter 发送 / Shift+Enter 换行");
+  await composer.fill("帮我记录今天的工作");
+  await composer.press("Enter");
+
+  // write_memo 风险为 medium，应挂起等待审批。
+  await expect(page.getByRole("button", { name: /批准 1 项/ })).toBeVisible();
+  await page.getByRole("button", { name: /批准 1 项/ }).click();
+
+  await expect(page.getByText("已为你执行完成。")).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByText("写入文件")).toBeVisible();
+
+  // 供 README 使用的界面截图。
+  mkdirSync("docs/assets", { recursive: true });
+  await page.screenshot({ path: "docs/assets/screenshot.png" });
+});

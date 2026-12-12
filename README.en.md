@@ -1,0 +1,179 @@
+# Agent Platform
+
+English | [简体中文](README.md)
+
+[![CI](https://github.com/zbll/agent_platform/actions/workflows/ci.yml/badge.svg)](https://github.com/zbll/agent_platform/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+[![Release](https://img.shields.io/github/v/release/zbll/agent_platform)](https://github.com/zbll/agent_platform/releases)
+
+A local-first desktop agent for general office work: a Bun + LangGraph agent core inside a Tauri 2
+shell. The UI is currently in Simplified Chinese.
+
+![Screenshot](docs/assets/screenshot.png)
+
+See [docs/architecture.md](docs/architecture.md) for the design (currently in Chinese).
+
+## Repository layout
+
+```text
+apps/
+  core/      agent core (Bun + LangGraph), local WebSocket service, sidecar
+  desktop/   Tauri 2 shell (src-tauri, thin) + React frontend (Vite)
+packages/
+  shared/    shared types / zod protocol / data models
+```
+
+## Quick start
+
+```bash
+bun install        # install all workspace dependencies
+bun test           # core graph/tool tests + frontend lib tests
+bun run check      # typecheck + lint + test
+bun run e2e        # Playwright E2E (run bun run e2e:install first)
+bun run core       # start the core WS service (127.0.0.1:8765, mock provider needs no key)
+bun run desktop    # start the frontend dev server (http://localhost:5173)
+bun run shell      # start the Tauri shell (needs Rust + MSVC Build Tools; builds the sidecar)
+bun run shell:build # build a desktop installer (needs GitHub access for WiX/NSIS)
+```
+
+> The desktop shell generates a random token and makes the sidecar listen on a **temporary port**
+> (`AGENT_PORT=0`), then injects the actual WS address and token into the WebView. It therefore
+> never fights with an existing core on 8765. Both still share `~/.agent-platform/agent.db` by
+> default, so avoid concurrent writes when running them together. The browser dev server still
+> connects to `ws://127.0.0.1:8765` by default; override it with `VITE_AGENT_URL`.
+
+Configuration is available through environment variables (see `apps/core/src/config.ts`):
+
+| Variable | Default | Description |
+|---|---|---|
+| `AGENT_MODEL_PROVIDER` | `mock` | `mock` / `openai-compatible` / `anthropic` / `ollama` |
+| `AGENT_MODEL_NAME` | `mock-default` | Model name (e.g. `deepseek-chat`) |
+| `AGENT_BASE_URL` | none | Base URL for OpenAI-compatible endpoints |
+| `AGENT_DB_PATH` | `~/.agent-platform/agent.db` | Session and checkpoint storage |
+| `AGENT_CONFIG_PATH` | `~/.agent-platform/config.toml` | Settings file (profiles etc.; API keys are stored encrypted as `api_key_enc`) |
+| `AGENT_HOST` / `AGENT_PORT` | `127.0.0.1` / `8765` | WS listen address; `AGENT_PORT=0` lets the OS choose (used by the shell) |
+| `AGENT_WS_TOKEN` | none | WS handshake token; when set, clients must present it (`?token=` or `x-agent-token`). `/healthz` stays public |
+
+> API keys are no longer read from environment variables. Fill them in on the settings page; they
+> are stored in `config.toml` as AES-GCM ciphertext.
+
+### Using DeepSeek (OpenAI-compatible endpoint)
+
+```bash
+AGENT_MODEL_PROVIDER=openai-compatible \
+AGENT_MODEL_NAME=deepseek-chat \
+AGENT_BASE_URL=https://api.deepseek.com \
+bun run core
+```
+
+Then enter the API key for the active profile on the **settings page** (it is encrypted).
+
+The same approach works for Doubao, Qwen, and Ollama (`provider=ollama` needs no key).
+
+> Recommended: skip environment variables and configure provider / Base URL / API key on the
+> settings page (gear icon at the bottom of the sidebar). Saving writes
+> `~/.agent-platform/config.toml` (the key is AES-GCM encrypted) and takes effect immediately.
+> Priority: environment variables (provider/model/base_url) > config file > defaults.
+
+### Extending tools (MCP, v1 stdio)
+
+Declare MCP servers in `config.toml`; the core pulls their tools into the registry at startup
+(named `serverName_toolName`, e.g. `echo_echo`; risk defaults to medium, so calls require
+approval). Example (uses the bundled echo server):
+
+```toml
+[mcp.servers.echo]
+type = "stdio"
+command = "bun"
+args = ["run", "--cwd", "apps/core", "script/mcp-echo.mjs"]
+```
+
+`mcp.list` reports connection status. You can also add/edit/enable/disable servers under
+**Settings → MCP** and click "save and reconnect" (same `config.toml`). `.mcp.json` support and
+http/sse transports are planned for a later version.
+
+### Smoke scripts
+
+```bash
+# mock closed loop (no network)
+bun script/smoke.mjs
+# real provider end-to-end (this dev script reads the key from AGENT_API_KEY)
+AGENT_MODEL_PROVIDER=openai-compatible AGENT_MODEL_NAME=deepseek-chat \
+AGENT_BASE_URL=https://api.deepseek.com AGENT_API_KEY=sk-xxxx \
+bun script/deepseek-smoke.ts
+```
+
+### Desktop shell (M3)
+
+Requires Rust (stable-msvc) and the C++ workload from Visual Studio Build Tools; WebView2 ships
+with Windows 11.
+
+```bash
+bun run shell           # tauri dev: build the sidecar, then start Vite and the Tauri window
+bun run shell:portable  # portable build: release exe with the sidecar next to it
+bun run shell:build     # installer (needs GitHub access for WiX/NSIS)
+```
+
+Shell flow (`apps/desktop/src-tauri/src/lib.rs`): generate a random token → spawn `agent-core` as
+a sidecar (`AGENT_WS_TOKEN` via env, `AGENT_PORT=0` for an OS-assigned port) → parse the actual
+address from the sidecar's `[core] ws://host:port` output → inject `window.__AGENT_WS_URL__` and
+`window.__AGENT_WS_TOKEN__` via `initialization_script` → kill the child process on exit. The
+sidecar is built by `apps/desktop/script/prepare-sidecar.mjs` and copied to
+`src-tauri/binaries/agent-core-<target-triple>` (Tauri's `externalBin` convention).
+
+> The first `bun run shell:build` downloads WiX/NSIS from GitHub and may fail on restricted
+> networks. In that case use `bunx tauri build --no-bundle` to produce the release exe, then copy
+> `src-tauri/binaries/agent-core-<triple>[.exe]` next to the exe as `agent-core[.exe]` and run it
+> as a portable build.
+>
+> On restricted networks you can also use a rustup mirror (e.g. TUNA) and set
+> `CARGO_HTTP_CHECK_REVOKE=false` if cargo hits a schannel TLS handshake failure.
+
+### Building the sidecar (standalone debugging)
+
+```bash
+bun run sidecar        # produces apps/core/dist/agent-core(.exe)
+```
+
+The output is a dependency-free single-file executable built with `bun build --compile`, meant to
+be spawned by the Tauri shell. You can run it with isolated config/database paths and a token:
+
+```bash
+AGENT_CONFIG_PATH=/tmp/ap/config.toml AGENT_DB_PATH=/tmp/ap/agent.db \
+AGENT_WS_TOKEN=your-token ./apps/core/dist/agent-core
+```
+
+For frontend development with a token, set `VITE_AGENT_TOKEN`; the shell injects the same token
+and the sidecar address into `window.__AGENT_WS_TOKEN__` / `window.__AGENT_WS_URL__`. Note that MCP
+server `command`s are still resolved from PATH (e.g. `bun`); when bundling, point them at a
+bundled runtime or an absolute path.
+
+## Milestones
+
+- [x] M1 workspace + shared protocol
+- [x] M1 LangGraph ReAct loop: agent → approval (interrupt) → tool execution
+- [x] M1 WebSocket JSON-RPC service: sessions / invoke / approval resume
+- [x] M2 real providers (OpenAI-compatible verified with DeepSeek; Anthropic / Ollama implemented, pending verification)
+- [x] M2 bun:sqlite checkpointer + session index (survives restart)
+- [x] M2 `config.toml` settings (provider saved from the UI takes effect immediately; API key encrypted as `api_key_enc`)
+- [x] M2 MCP v1 (stdio: `[mcp.servers]`, add/edit/enable/disable in the UI, remote tools flattened into the registry; http/sse later)
+- [x] M3 frontend UI skeleton (sessions / chat stream / tool cards / approval drawer / settings)
+- [x] M4 clarification (`ask_user`, separate ask-node interrupt) + session-level tool exemptions
+- [x] M4 multiple provider profiles + model picker under the composer, populated from the Base URL
+- [x] M4 enable/disable MCP servers
+- [x] M3 prerequisite: single-file sidecar build + WS token authentication
+- [x] M3 Tauri 2 shell: sidecar launch / temporary port / token and URL injection / child cleanup
+- [ ] M3 remaining: installer packaging and acceptance (release exe + sidecar run; WiX/NSIS could not be fetched on the dev machine)
+- [ ] M4 remaining: MCP http/sse and `.mcp.json`
+
+## Feedback
+
+- Development setup, style, and commit conventions: [CONTRIBUTING.md](CONTRIBUTING.md).
+- Changes: [CHANGELOG.md](CHANGELOG.md).
+- Questions and suggestions: open a GitHub issue.
+- Security reports: follow [SECURITY.md](SECURITY.md); do not open a public issue.
+- Participation is subject to [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md).
+
+## License
+
+[MIT](LICENSE) © 2026 zbll

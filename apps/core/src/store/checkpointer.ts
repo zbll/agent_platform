@@ -1,4 +1,4 @@
-import { Database } from "bun:sqlite";
+import type { Database } from "bun:sqlite";
 import {
   BaseCheckpointSaver,
   WRITES_IDX_MAP,

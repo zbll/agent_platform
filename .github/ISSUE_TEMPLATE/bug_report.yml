@@ -1,0 +1,76 @@
+name: Bug 报告
+description: 报告一个可复现的问题
+title: "[Bug] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        感谢反馈。提交前请先搜索已有 issue。安全漏洞请勿在此公开，见 SECURITY.md。
+
+  - type: textarea
+    id: description
+    attributes:
+      label: 问题描述
+      description: 实际发生了什么？期望是什么？
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: 复现步骤
+      placeholder: |
+        1. 启动 bun run core
+        2. 打开前端并新建会话
+        3. ...
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: 期望行为
+    validations:
+      required: true
+
+  - type: dropdown
+    id: area
+    attributes:
+      label: 影响范围
+      multiple: true
+      options:
+        - core / agent 图
+        - provider / 模型
+        - 工具与沙箱
+        - MCP
+        - WS 协议
+        - 前端 UI
+        - Tauri 桌面壳
+        - 文档
+        - 其他
+
+  - type: input
+    id: version
+    attributes:
+      label: 版本 / 提交
+      placeholder: v0.1.0 或 git commit hash
+    validations:
+      required: true
+
+  - type: input
+    id: os
+    attributes:
+      label: 操作系统
+      placeholder: Windows 11 / macOS 15 / Ubuntu 24.04
+    validations:
+      required: true
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: 日志 / 截图
+      description: 请粘贴相关日志。注意删除 API Key、token 等敏感信息。
+      render: shell
+    validations:
+      required: false

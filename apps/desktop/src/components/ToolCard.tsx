@@ -88,7 +88,7 @@ function ToolSection({ title, text, empty }: { title: string; text?: string; emp
   return (
     <section>
       <div className="mb-1 text-[10px] font-medium tracking-wide text-muted-foreground">{title}</div>
-      {text && text.trim() ? (
+      {text?.trim() ? (
         <pre className="max-h-64 overflow-auto rounded bg-muted/60 p-2 font-mono text-[11px] leading-relaxed break-all whitespace-pre-wrap">
           {formatJson(text)}
         </pre>

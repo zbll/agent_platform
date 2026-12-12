@@ -44,7 +44,7 @@ function collectContextWindows(items: unknown[], idOf: (item: any) => string | u
 }
 
 function trimBase(base: string | undefined, fallback: string): string {
-  return (base && base.trim() ? base.trim() : fallback).replace(/\/+$/, "");
+  return (base?.trim() ? base.trim() : fallback).replace(/\/+$/, "");
 }
 
 /**
@@ -84,7 +84,6 @@ export async function listAvailableModels(params: ModelListParams): Promise<Mode
         return { models, contextWindows: collectContextWindows(items, (m) => m.id) };
       }
 
-      case "openai-compatible":
       default: {
         const base = trimBase(params.baseUrl, "");
         if (!base) return { models: [], error: "缺少 Base URL" };

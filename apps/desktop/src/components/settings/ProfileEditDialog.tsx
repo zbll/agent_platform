@@ -79,9 +79,10 @@ export function ProfileEditDialog(props: ProfileEditDialogProps) {
         </DialogHeader>
         {profileEdit && (
           <div className="space-y-3">
-            <label className="block space-y-1">
+            <label htmlFor="profile-name" className="block space-y-1">
               <span className="text-xs text-muted-foreground">名称</span>
               <Input
+                id="profile-name"
                 value={profileEdit.draft.name}
                 onChange={(e) => onPatchDraft({ name: e.target.value })}
                 placeholder="如 deepseek / ollama"
@@ -105,9 +106,10 @@ export function ProfileEditDialog(props: ProfileEditDialogProps) {
               </span>
             </label>
             <p className="text-[11px] text-muted-foreground">模型名不在此配置：保存后在聊天输入框右下角展开选择。</p>
-            <label className="block space-y-1">
+            <label htmlFor="profile-base-url" className="block space-y-1">
               <span className="text-xs text-muted-foreground">Base URL（OpenAI 兼容 / Ollama 可填）</span>
               <Input
+                id="profile-base-url"
                 value={profileEdit.draft.baseUrl}
                 onChange={(e) => onPatchDraft({ baseUrl: e.target.value })}
                 placeholder="如 https://api.deepseek.com"

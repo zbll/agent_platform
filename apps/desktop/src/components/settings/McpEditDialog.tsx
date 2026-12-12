@@ -34,25 +34,28 @@ export function McpEditDialog(props: McpEditDialogProps) {
         </DialogHeader>
         {mcpEdit && (
           <div className="space-y-3">
-            <label className="block space-y-1">
+            <label htmlFor="mcp-name" className="block space-y-1">
               <span className="text-xs text-muted-foreground">名称</span>
               <Input
+                id="mcp-name"
                 value={mcpEdit.draft.name}
                 onChange={(e) => onPatchDraft({ name: e.target.value })}
                 placeholder="如 echo"
               />
             </label>
-            <label className="block space-y-1">
+            <label htmlFor="mcp-command" className="block space-y-1">
               <span className="text-xs text-muted-foreground">命令</span>
               <Input
+                id="mcp-command"
                 value={mcpEdit.draft.command}
                 onChange={(e) => onPatchDraft({ command: e.target.value })}
                 placeholder="如 bun"
               />
             </label>
-            <label className="block space-y-1">
+            <label htmlFor="mcp-args" className="block space-y-1">
               <span className="text-xs text-muted-foreground">参数（空格分隔）</span>
               <Input
+                id="mcp-args"
                 value={mcpEdit.draft.args}
                 onChange={(e) => onPatchDraft({ args: e.target.value })}
                 placeholder="run --cwd apps/core script/mcp-echo.mjs"

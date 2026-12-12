@@ -87,7 +87,11 @@ export function ApprovalPanel({ action, onDecide }: ApprovalPanelProps) {
                 <span className="mt-0.5 block truncate text-[11px] text-muted-foreground">
                   {summarizeArgs(JSON.stringify(c.args))}
                 </span>
-                <details className="mt-1" onClick={(e) => e.stopPropagation()}>
+                <details
+                  className="mt-1"
+                  onClick={(e) => e.stopPropagation()}
+                  onKeyDown={(e) => e.stopPropagation()}
+                >
                   <summary className="w-fit cursor-pointer text-[11px] text-muted-foreground select-none hover:text-foreground">
                     查看参数
                   </summary>

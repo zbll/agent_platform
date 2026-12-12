@@ -32,7 +32,7 @@ export function ContextMeter({ stats, onRefresh }: { stats: ContextStats | null;
           title="查看上下文占用"
           className="flex h-6 items-center gap-1 rounded border border-input bg-background px-1.5 text-[11px] text-muted-foreground outline-none hover:text-foreground"
         >
-          <svg width="16" height="16" viewBox="0 0 16 16" className="-rotate-90">
+          <svg width="16" height="16" viewBox="0 0 16 16" className="-rotate-90" aria-hidden="true">
             <circle
               cx="8"
               cy="8"

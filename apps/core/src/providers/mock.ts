@@ -85,14 +85,12 @@ export class MockChatModel extends BaseChatModel {
   }
 
   modelName: string;
-  private boundTools?: BindToolsInput[];
 
   /**
    * 记录绑定工具集但**不做 schema 校验**（mock 不在意参数形状）。
    * 保持与真实模型一致的调用形态，让 `buildGraph` 的绑定逻辑走同一路径。
    */
-  override bindTools(tools: BindToolsInput[]): this {
-    this.boundTools = tools;
+  override bindTools(_tools: BindToolsInput[]): this {
     return this;
   }
 
