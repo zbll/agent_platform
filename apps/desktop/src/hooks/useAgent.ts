@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useReducer, useRef } from "react";
+import { useCallback, useEffect, useMemo, useReducer, useRef } from "react";
 import type {
   ChatItem,
   ContextStats,
@@ -30,17 +30,36 @@ export interface ToolLogEntry {
 
 export type ConnectionState = "connecting" | "connected" | "disconnected";
 
-interface AgentState {
-  conn: ConnectionState;
-  sessions: SessionMeta[];
-  activeId: string | null;
-  messages: UiMessage[];
+/** 会话在侧栏上的活动状态：运行中 / 等待用户审批或回答。 */
+export type SessionActivity = "running" | "waiting";
+
+/**
+ * 单个会话的运行态。
+ *
+ * 与"当前激活会话"解耦：切换会话时各会话的流式文本、工具日志、审批挂起
+ * 各自保留，事件只写回其所属会话，避免文本串到另一个会话。
+ */
+interface SessionRunState {
+  /** 尚未固化成消息的流式文本。 */
   liveText: string;
-  /** 当前图节点（agent/approve/ask/execute_tools），用于显示运行阶段。 */
+  /** 本轮已固化、等 `done` 后被权威消息替换的 assistant 文本。 */
+  liveMessages: UiMessage[];
+  /** 当前图节点（agent/approve/ask/execute_tools）。 */
   phase: string | null;
   pendingAction: PendingAction | null;
   tools: ToolLogEntry[];
   running: boolean;
+  error: string | null;
+}
+
+interface AgentState {
+  conn: ConnectionState;
+  sessions: SessionMeta[];
+  activeId: string | null;
+  /** 当前激活会话的权威消息（来自 core 的 checkpoint）。 */
+  messages: UiMessage[];
+  /** 各会话的运行态（按 sessionId 隔离）。 */
+  runs: Record<string, SessionRunState>;
   error: string | null;
   /** 已保存的 provider 配置档与当前激活档（聊天输入框的模型切换用）。 */
   profiles: ProviderProfile[];
@@ -55,22 +74,68 @@ interface AgentState {
 type Action =
   | { type: "conn"; conn: ConnectionState }
   | { type: "sessions"; sessions: SessionMeta[] }
-  | { type: "active"; activeId: string | null; messages: UiMessage[]; tools: [] }
+  | { type: "active"; activeId: string | null; messages: UiMessage[] }
   | { type: "messages"; messages: UiMessage[] }
   | { type: "user"; message: UiMessage }
   | { type: "context"; context: ContextStats | null }
-  | { type: "token"; text: string }
-  | { type: "phase"; phase: string | null }
-  | { type: "flush" }
-  | { type: "done" }
-  | { type: "interrupt"; action: PendingAction }
-  | { type: "clearpending" }
-  | { type: "tool"; entry: ToolLogEntry }
-  | { type: "running"; running: boolean }
-  | { type: "error"; error: string | null }
+  | { type: "token"; sessionId: string; text: string }
+  | { type: "phase"; sessionId: string; phase: string | null }
+  | { type: "flush"; sessionId: string }
+  | { type: "done"; sessionId: string; active: boolean }
+  | { type: "interrupt"; sessionId: string; action: PendingAction }
+  | { type: "clearpending"; sessionId: string }
+  | { type: "tool"; sessionId: string; entry: ToolLogEntry }
+  | { type: "running"; sessionId: string; running: boolean }
+  | { type: "error"; sessionId?: string; error: string | null }
+  | { type: "dropRun"; sessionId: string }
   | { type: "config"; profiles: ProviderProfile[]; activeProfile: string | null; activeModel: string | null };
 
 const uid = () => (crypto?.randomUUID?.() ?? Math.random().toString(36).slice(2));
+
+function emptyRun(): SessionRunState {
+  return {
+    liveText: "",
+    liveMessages: [],
+    phase: null,
+    pendingAction: null,
+    tools: [],
+    running: false,
+    error: null,
+  };
+}
+
+/** 对指定会话的运行态做一次不可变更新。 */
+function withRun(
+  s: AgentState,
+  sessionId: string,
+  fn: (run: SessionRunState) => SessionRunState,
+): AgentState {
+  return {
+    ...s,
+    runs: { ...s.runs, [sessionId]: fn(s.runs[sessionId] ?? emptyRun()) },
+  };
+}
+
+/** 移除某会话的运行态（会话删除 / 运行彻底结束）。 */
+function dropRun(s: AgentState, sessionId: string): AgentState {
+  if (!s.runs[sessionId]) return s;
+  const runs = { ...s.runs };
+  delete runs[sessionId];
+  return { ...s, runs };
+}
+
+/** 把流式文本固化成一条临时 assistant 消息，让工具卡片出现在文本之后。 */
+function flushLiveText(run: SessionRunState): SessionRunState {
+  if (!run.liveText) return run;
+  return {
+    ...run,
+    liveText: "",
+    liveMessages: [
+      ...run.liveMessages,
+      { role: "assistant", content: run.liveText, id: uid(), ts: new Date().toISOString() },
+    ],
+  };
+}
 
 function reducer(s: AgentState, a: Action): AgentState {
   switch (a.type) {
@@ -78,64 +143,98 @@ function reducer(s: AgentState, a: Action): AgentState {
       return { ...s, conn: a.conn };
     case "sessions":
       return { ...s, sessions: a.sessions };
-    case "active":
-      return {
-        ...s,
-        activeId: a.activeId,
-        messages: a.messages,
-        tools: a.tools,
-        liveText: "",
-        phase: null,
-        context: null,
-        error: null,
-      };
-    case "messages":
-      // 用服务端权威列表整体替换（含工具结果等图内注入的 tool 消息）。
-      return { ...s, messages: a.messages, liveText: "", tools: [], phase: null };
+    case "active": {
+      // 切换会话：只换权威消息；目标会话的流式/审批状态原样保留。
+      // 已进入权威消息的工具调用不再重复显示实时日志，避免切换回来出现两份。
+      let runs = s.runs;
+      if (a.activeId) {
+        const run = s.runs[a.activeId];
+        if (run) {
+          // 已有工具结果的调用会由会话时间线内联展示；只保留仍在执行/未落盘的工具，
+          // 避免切回会话时出现两份，也不会漏掉正在运行的那个。
+          const completed = new Set<string>();
+          for (const m of a.messages) {
+            if (m.role === "tool" && m.toolCallId) completed.add(m.toolCallId);
+          }
+          // 若最后一条权威 assistant 消息已包含当前流式文本，说明 agent 节点已落盘，
+          // 保留 liveText 会在切回时重复显示一份。
+          const last = a.messages[a.messages.length - 1];
+          const live = run.liveText.trim();
+          const duplicated = Boolean(
+            live && last?.role === "assistant" && last.content.trim().startsWith(live),
+          );
+          runs = {
+            ...runs,
+            [a.activeId]: {
+              ...run,
+              liveText: duplicated ? "" : run.liveText,
+              liveMessages: [],
+              tools: run.tools.filter((e) => !completed.has(e.id)),
+            },
+          };
+        }
+      }
+      return { ...s, activeId: a.activeId, messages: a.messages, runs, error: null, context: null };
+    }
+    case "messages": {
+      // core 的权威消息到达：清掉本轮的临时文本与工具日志。
+      let next: AgentState = { ...s, messages: a.messages, error: null };
+      if (s.activeId && s.runs[s.activeId]) {
+        next = withRun(next, s.activeId, (r) => ({
+          ...r,
+          liveText: "",
+          liveMessages: [],
+          tools: [],
+        }));
+      }
+      return next;
+    }
     case "user":
       return { ...s, messages: [...s.messages, a.message] };
     case "context":
       return { ...s, context: a.context };
     case "token":
-      return { ...s, liveText: s.liveText + a.text, phase: "agent" };
+      return withRun(s, a.sessionId, (r) => ({
+        ...r,
+        liveText: r.liveText + a.text,
+        phase: "agent",
+        error: null,
+      }));
     case "phase":
-      return { ...s, phase: a.phase };
-    case "flush": {
-      // 工具开始/挂起前，把已流出的文本固化成一条 assistant 消息，
-      // 让工具卡片出现在这段文本之后，而不是永远堆在会话最底部。
-      const text = s.liveText;
-      if (!text) return s;
-      return {
-        ...s,
-        liveText: "",
-        messages: [...s.messages, { role: "assistant", content: text, id: uid(), ts: new Date().toISOString() }],
-      };
-    }
+      return withRun(s, a.sessionId, (r) => ({ ...r, phase: a.phase }));
+    case "flush":
+      return withRun(s, a.sessionId, flushLiveText);
     case "done": {
-      // 流式结束：缓冲区（此前 token 已逐段入队）固化成一个 assistant 消息。
-      // 没有产出文本（如仅工具调用步骤）则忽略。工具日志由 done 后的权威消息接管。
-      const text = s.liveText;
-      return text
-        ? {
-            ...s,
-            running: false,
-            phase: null,
-            tools: [],
-            liveText: "",
-            messages: [...s.messages, { role: "assistant", content: text, id: uid(), ts: new Date().toISOString() }],
-          }
-        : { ...s, running: false, phase: null, tools: [] };
+      // 非激活会话不需要保留临时展示，权威消息已落 checkpoint，切回时再拉取。
+      if (!a.active) return dropRun(s, a.sessionId);
+      return withRun(s, a.sessionId, (r) => {
+        const flushed = flushLiveText(r);
+        return { ...flushed, running: false, phase: null, pendingAction: null };
+      });
     }
     case "interrupt":
-      return { ...s, pendingAction: a.action, running: false, phase: null };
+      return withRun(s, a.sessionId, (r) => ({
+        ...flushLiveText(r),
+        pendingAction: a.action,
+        running: false,
+        phase: null,
+      }));
     case "clearpending":
-      return { ...s, pendingAction: null };
+      return withRun(s, a.sessionId, (r) => ({ ...r, pendingAction: null }));
     case "tool":
-      return { ...s, tools: [...s.tools, a.entry] };
+      return withRun(s, a.sessionId, (r) => ({ ...r, tools: [...r.tools, a.entry] }));
     case "running":
-      return { ...s, running: a.running };
+      return withRun(s, a.sessionId, (r) => ({ ...r, running: a.running }));
     case "error":
-      return { ...s, error: a.error, phase: null };
+      if (!a.sessionId) return { ...s, error: a.error };
+      return withRun(s, a.sessionId, (r) => ({
+        ...r,
+        error: a.error,
+        running: false,
+        phase: null,
+      }));
+    case "dropRun":
+      return dropRun(s, a.sessionId);
     case "config":
       return {
         ...s,
@@ -152,11 +251,7 @@ const initial: AgentState = {
   sessions: [],
   activeId: null,
   messages: [],
-  liveText: "",
-  phase: null,
-  pendingAction: null,
-  tools: [],
-  running: false,
+  runs: {},
   error: null,
   profiles: [],
   activeProfile: null,
@@ -166,26 +261,21 @@ const initial: AgentState = {
 };
 
 /**
- * 前端 agent 运行时：连接 core WS，管理会话与当前会话的前端状态。
+ * 前端 agent 运行时：连接 core WS，管理会话与各会话的运行态。
+ *
+ * 运行态按会话隔离（`runs[sessionId]`）：切换会话不会串流式文本，后台会话
+ * 仍在推进，侧栏据 `sessionStatus` 展示"运行中/等待审批"。
  *
  * 消费方 API：
  * - `send(content)` 发一轮消息；`decide(allows)` 响应审批；`cancelRun()` 中止；
  * - `createSession()` / `switchSession(id)` 会话管理；
- * - token 流式追加、interrupt、tool 日志等事件副作用自动落到状态里。
+ * - token 流式追加、interrupt、tool 日志等事件副作用自动落到对应会话。
  */
 export function useAgent() {
   const [state, dispatch] = useReducer(reducer, initial);
-  // 把 core 返回的配置信息落到状态（配置档 + 当前激活）。
-  const applyConfigInfo = (c: ProviderConfig) =>
-    dispatch({
-      type: "config",
-      profiles: c.profiles ?? [],
-      activeProfile: c.activeName ?? null,
-      activeModel: c.model,
-    });
   // client 组件级复用；StrictMode 双挂载时以 close/重连保证只有一条连接。
   const clientRef = useRef<AgentClient | null>(null);
-  // activeId 走 ref：事件回调在首次 effect 里创建（空依赖），必须读最新值做会话过滤。
+  // activeId 走 ref：事件回调在首次 effect 里创建（空依赖），必须读最新值。
   const activeIdRef = useRef<string | null>(null);
   useEffect(() => {
     activeIdRef.current = state.activeId;
@@ -195,24 +285,23 @@ export function useAgent() {
     if (!clientRef.current) clientRef.current = new AgentClient();
     const client = clientRef.current;
     client.onEvent = (ev: ServerEvent) => {
-      // 只处理当前激活会话的事件（会话级元数据事件除外）。
-      const active = activeIdRef.current;
-      if (active && ev.sessionId !== active) return;
+      // 所有会话的事件都写回该会话的运行态；只有"拉权威消息"依赖当前激活会话。
       switch (ev.kind) {
         case "token":
-          dispatch({ type: "token", text: ev.text });
+          dispatch({ type: "token", sessionId: ev.sessionId, text: ev.text });
           break;
         case "state":
-          dispatch({ type: "phase", phase: ev.node ?? null });
+          dispatch({ type: "phase", sessionId: ev.sessionId, phase: ev.node ?? null });
           break;
         case "tool":
           // 工具开始前把已流出的文本固化，让工具行出现在文本之后。
           if (ev.payload.kind === "start") {
-            dispatch({ type: "flush" });
-            dispatch({ type: "phase", phase: "execute_tools" });
+            dispatch({ type: "flush", sessionId: ev.sessionId });
+            dispatch({ type: "phase", sessionId: ev.sessionId, phase: "execute_tools" });
           }
           dispatch({
             type: "tool",
+            sessionId: ev.sessionId,
             entry: {
               id: ev.payload.callId,
               kind: ev.payload.kind,
@@ -224,39 +313,42 @@ export function useAgent() {
           break;
         case "interrupt":
           // 挂起前同样固化当前文本，避免审批/澄清时的回答与后续输出粘在一起。
-          dispatch({ type: "flush" });
-          dispatch({ type: "interrupt", action: ev.action });
+          dispatch({ type: "interrupt", sessionId: ev.sessionId, action: ev.action });
           break;
-        case "done":
+        case "done": {
+          const active = activeIdRef.current === ev.sessionId;
+          dispatch({ type: "done", sessionId: ev.sessionId, active });
           // liveText 固化在 reducer 内完成（保证 token 先于 done 入队），
           // 之后从 core 拉取权威消息列表与上下文占用整体同步。
-          dispatch({ type: "done" });
-          {
-            const active = activeIdRef.current;
-            if (active) {
-              void Promise.all([
-                client.getSession(active),
-                client.getContext(active).catch(() => null),
-              ])
-                .then(([msgs, ctx]) => {
-                  if (cancelled) return;
-                  dispatch({
-                    type: "messages",
-                    messages: (msgs as ChatItem[]).map((m) => ({
-                      ...m,
-                      id: uid(),
-                      ts: m.ts ?? "",
-                    })),
-                  });
-                  dispatch({ type: "context", context: ctx });
-                })
-                .catch(() => undefined);
-            }
+          if (active) {
+            void Promise.all([
+              client.getSession(ev.sessionId),
+              client.getContext(ev.sessionId).catch(() => null),
+            ])
+              .then(([msgs, ctx]) => {
+                if (cancelled || activeIdRef.current !== ev.sessionId) return;
+                dispatch({
+                  type: "messages",
+                  messages: (msgs as ChatItem[]).map((m) => ({
+                    ...m,
+                    id: uid(),
+                    ts: m.ts ?? "",
+                  })),
+                });
+                dispatch({ type: "context", context: ctx });
+              })
+              .catch(() => undefined);
           }
           break;
+        }
         case "error":
-          dispatch({ type: "error", error: ev.error });
-          dispatch({ type: "running", running: false });
+          // 主动取消不算错误，只结束运行阶段。
+          if (ev.error === "已中止") {
+            dispatch({ type: "running", sessionId: ev.sessionId, running: false });
+            dispatch({ type: "phase", sessionId: ev.sessionId, phase: null });
+          } else {
+            dispatch({ type: "error", sessionId: ev.sessionId, error: ev.error });
+          }
           break;
         default:
           break;
@@ -287,7 +379,14 @@ export function useAgent() {
         await refreshSessions();
         try {
           const c = await client.configGet();
-          if (!cancelled) applyConfigInfo(c);
+          if (!cancelled) {
+            dispatch({
+              type: "config",
+              profiles: c.profiles ?? [],
+              activeProfile: c.activeName ?? null,
+              activeModel: c.model,
+            });
+          }
         } catch {
           // 配置读取失败不影响连接
         }
@@ -318,19 +417,24 @@ export function useAgent() {
   const send = useCallback(
     async (content: string) => {
       const client = clientRef.current;
-      if (!client || !state.activeId) return;
+      const id = state.activeId;
+      if (!client || !id) return;
       dispatch({ type: "user", message: { role: "user", content, id: uid(), ts: new Date().toISOString() } });
-      dispatch({ type: "running", running: true });
-      dispatch({ type: "phase", phase: null });
+      dispatch({ type: "running", sessionId: id, running: true });
+      dispatch({ type: "phase", sessionId: id, phase: null });
+      dispatch({ type: "error", sessionId: id, error: null });
       dispatch({ type: "error", error: null });
       try {
-        await client.invoke(state.activeId, content);
+        await client.invoke(id, content);
         // 首条消息可能已更新会话标题，拉一次侧栏列表
         const sessions = await client.listSessions();
         dispatch({ type: "sessions", sessions });
       } catch (err) {
-        dispatch({ type: "error", error: err instanceof Error ? err.message : String(err) });
-        dispatch({ type: "running", running: false });
+        dispatch({
+          type: "error",
+          sessionId: id,
+          error: err instanceof Error ? err.message : String(err),
+        });
       }
     },
     [state.activeId],
@@ -340,34 +444,53 @@ export function useAgent() {
   const decide = useCallback(
     async (allows: string[], always?: string[]) => {
       const client = clientRef.current;
-      if (!client || !state.activeId || !state.pendingAction) return;
-      dispatch({ type: "clearpending" });
-      dispatch({ type: "running", running: true });
-      dispatch({ type: "phase", phase: null });
-      await client.resume(state.activeId, { kind: "tool_approval", allows, always });
+      const id = state.activeId;
+      if (!client || !id) return;
+      dispatch({ type: "clearpending", sessionId: id });
+      dispatch({ type: "running", sessionId: id, running: true });
+      dispatch({ type: "phase", sessionId: id, phase: null });
+      try {
+        await client.resume(id, { kind: "tool_approval", allows, always });
+      } catch (err) {
+        dispatch({
+          type: "error",
+          sessionId: id,
+          error: err instanceof Error ? err.message : String(err),
+        });
+      }
     },
-    [state.activeId, state.pendingAction],
+    [state.activeId],
   );
 
   /** 回答一次澄清（ask_user 挂起）。 */
   const answer = useCallback(
     async (text: string) => {
       const client = clientRef.current;
-      if (!client || !state.activeId || !state.pendingAction) return;
-      dispatch({ type: "clearpending" });
-      dispatch({ type: "running", running: true });
-      dispatch({ type: "phase", phase: null });
-      await client.resume(state.activeId, { kind: "ask_user", answer: text });
+      const id = state.activeId;
+      if (!client || !id) return;
+      dispatch({ type: "clearpending", sessionId: id });
+      dispatch({ type: "running", sessionId: id, running: true });
+      dispatch({ type: "phase", sessionId: id, phase: null });
+      try {
+        await client.resume(id, { kind: "ask_user", answer: text });
+      } catch (err) {
+        dispatch({
+          type: "error",
+          sessionId: id,
+          error: err instanceof Error ? err.message : String(err),
+        });
+      }
     },
-    [state.activeId, state.pendingAction],
+    [state.activeId],
   );
 
   const cancelRun = useCallback(async () => {
     const client = clientRef.current;
-    if (client && state.activeId) {
-      await client.cancel(state.activeId);
-      dispatch({ type: "running", running: false });
-      dispatch({ type: "phase", phase: null });
+    const id = state.activeId;
+    if (client && id) {
+      await client.cancel(id);
+      dispatch({ type: "running", sessionId: id, running: false });
+      dispatch({ type: "phase", sessionId: id, phase: null });
     }
   }, [state.activeId]);
 
@@ -376,8 +499,9 @@ export function useAgent() {
       const client = clientRef.current;
       if (!client) return null;
       const meta = await client.createSession(workspace);
+      activeIdRef.current = meta.id;
       dispatch({ type: "sessions", sessions: [meta, ...state.sessions] });
-      dispatch({ type: "active", activeId: meta.id, messages: [], tools: [] });
+      dispatch({ type: "active", activeId: meta.id, messages: [] });
       return meta;
     },
     [state.sessions],
@@ -392,14 +516,14 @@ export function useAgent() {
           client.getSession(id),
           client.getContext(id).catch(() => null),
         ]);
+        // 先同步 ref，避免随后到达的 done 事件按旧会话拉取消息。
+        activeIdRef.current = id;
         dispatch({
           type: "active",
           activeId: id,
           messages: (messages as ChatItem[]).map((m) => ({ ...m, id: uid(), ts: m.ts ?? "" })),
-          tools: [],
         });
         dispatch({ type: "context", context: ctx });
-        dispatch({ type: "running", running: false });
       } catch (err) {
         dispatch({ type: "error", error: err instanceof Error ? err.message : String(err) });
       }
@@ -410,9 +534,10 @@ export function useAgent() {
   /** 重新拉取当前会话的上下文占用（打开占用面板 / 配置变化时用）。 */
   const refreshContext = useCallback(async () => {
     const client = clientRef.current;
-    if (!client || !state.activeId) return;
+    const id = state.activeId;
+    if (!client || !id) return;
     try {
-      dispatch({ type: "context", context: await client.getContext(state.activeId) });
+      dispatch({ type: "context", context: await client.getContext(id) });
     } catch {
       // 上下文统计失败不影响聊天
     }
@@ -450,8 +575,10 @@ export function useAgent() {
       if (!client) return;
       try {
         await client.deleteSession(id);
+        dispatch({ type: "dropRun", sessionId: id });
         if (state.activeId === id) {
-          dispatch({ type: "active", activeId: null, messages: [], tools: [] });
+          activeIdRef.current = null;
+          dispatch({ type: "active", activeId: null, messages: [] });
         }
         dispatch({ type: "sessions", sessions: await client.listSessions() });
       } catch (err) {
@@ -539,8 +666,33 @@ export function useAgent() {
     [],
   );
 
+  // 侧栏活动状态：运行中优先于等待审批。
+  const sessionStatus = useMemo(() => {
+    const out: Record<string, SessionActivity> = {};
+    for (const [id, run] of Object.entries(state.runs)) {
+      if (run.running) out[id] = "running";
+      else if (run.pendingAction) out[id] = "waiting";
+    }
+    return out;
+  }, [state.runs]);
+
+  // 当前激活会话的运行态；展示字段全部从它派生，后台会话的状态不会串过来。
+  const activeRun = state.activeId ? state.runs[state.activeId] : undefined;
+  const messages =
+    activeRun && activeRun.liveMessages.length > 0
+      ? [...state.messages, ...activeRun.liveMessages]
+      : state.messages;
+
   return {
     ...state,
+    messages,
+    liveText: activeRun?.liveText ?? "",
+    phase: activeRun?.phase ?? null,
+    pendingAction: activeRun?.pendingAction ?? null,
+    tools: activeRun?.tools ?? [],
+    running: activeRun?.running ?? false,
+    error: activeRun?.error ?? state.error,
+    sessionStatus,
     send,
     decide,
     answer,

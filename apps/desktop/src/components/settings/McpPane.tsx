@@ -29,10 +29,12 @@ export function McpPane(props: {
       )}
       {rows.map((r) => (
         <div key={r.key} className={cn("space-y-1.5 rounded-md border p-2.5", !r.enabled && "opacity-70")}>
-          <div className="flex items-center gap-2">
-            <span className="truncate font-mono text-sm font-medium">{r.name}</span>
-            {statusBadge(r)}
-            <div className="ml-auto flex shrink-0 items-center gap-1">
+          <div className="flex min-w-0 items-center gap-2">
+            <span className="min-w-0 flex-1 truncate font-mono text-sm font-medium" title={r.name}>
+              {r.name}
+            </span>
+            <span className="shrink-0">{statusBadge(r)}</span>
+            <div className="flex shrink-0 items-center gap-1">
               <Button size="sm" variant="outline" onClick={() => onToggle(r.key)} disabled={busy}>
                 {r.enabled ? "停用" : "启用"}
               </Button>
@@ -48,7 +50,7 @@ export function McpPane(props: {
               </Button>
             </div>
           </div>
-          <div className="truncate text-[11px] text-muted-foreground">
+          <div className="truncate text-[11px] text-muted-foreground" title={`${r.command} ${r.args}`.trim()}>
             {r.command} {r.args}
           </div>
           {r.enabled && r.status === "error" && <p className="text-[11px] text-red-600">{r.error}</p>}

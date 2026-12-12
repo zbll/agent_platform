@@ -16,7 +16,7 @@ import {
   type ProfileRow,
 } from "./types";
 
-export type SettingsTab = "model" | "mcp";
+export type SettingsTab = "model" | "mcp" | "appearance";
 export interface SettingsNotice {
   kind: "ok" | "err";
   text: string;

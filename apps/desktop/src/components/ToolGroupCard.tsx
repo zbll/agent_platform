@@ -6,22 +6,25 @@ import {
   statusFromResult,
   summarizeArgs,
   toolLabel,
+  type ToolStatus,
 } from "@/lib/toolDisplay";
 import { ToolCard, ToolStatusLabel } from "./ToolCard";
 
 export interface ToolGroupCall {
   call: ToolCallDto;
   result?: UiMessage;
+  /** 实时日志已有明确状态（如 end 事件的 ok）；缺省时按 result 推断。 */
+  status?: ToolStatus;
 }
 
 /**
  * 连续工具调用折叠组：一次运行里多个工具调用且中间没有其他输出时，
  * 合并成一行「调用 N 个工具」，展开后逐个查看输入/输出。
  */
-export function ToolGroupCard({ calls }: { calls: ToolGroupCall[] }) {
-  const statuses = calls.map(({ call, result }) =>
-    result ? statusFromResult(call.name, result.content) : "pending",
-  );
+export function ToolGroupCard({ calls, live }: { calls: ToolGroupCall[]; live?: boolean }) {
+  const statusOf = ({ call, result, status }: ToolGroupCall): ToolStatus =>
+    status ?? (result ? statusFromResult(call.name, result.content) : "pending");
+  const statuses = calls.map(statusOf);
   const status = aggregateToolStatus(statuses);
   const labels = [...new Set(calls.map(({ call }) => toolLabel(call.name)))];
   const summary = labels.slice(0, 3).join("、") + (labels.length > 3 ? " …" : "");
@@ -36,14 +39,15 @@ export function ToolGroupCard({ calls }: { calls: ToolGroupCall[] }) {
         <ChevronRight className="size-3.5 shrink-0 text-muted-foreground transition-transform group-open:rotate-90" />
       </summary>
       <div className="space-y-1 border-t p-1.5">
-        {calls.map(({ call, result }) => (
+        {calls.map((item) => (
           <ToolCard
-            key={call.id}
-            name={call.name}
-            summary={summarizeArgs(call.argsText)}
-            status={result ? statusFromResult(call.name, result.content) : "pending"}
-            input={call.argsText}
-            output={result?.content}
+            key={item.call.id}
+            name={item.call.name}
+            summary={summarizeArgs(item.call.argsText)}
+            status={statusOf(item)}
+            input={item.call.argsText}
+            output={item.result?.content}
+            live={live}
           />
         ))}
       </div>

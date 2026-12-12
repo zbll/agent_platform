@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Loader2 } from "lucide-react";
 import { Markdown } from "@/components/Markdown";
 import { MessageView } from "@/components/MessageView";
@@ -40,6 +40,12 @@ export function ConversationView({
 }: ConversationViewProps) {
   const listRef = useRef<HTMLDivElement>(null);
   const timeline = useMemo(() => buildTimeline(messages), [messages]);
+  // 定时刷新"现在"，让消息旁的「刚刚 / N 分钟前」不会停在旧值。
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 30_000);
+    return () => clearInterval(timer);
+  }, []);
 
   // 新内容/流式追加时滚动到底部。
   useEffect(() => {
@@ -51,7 +57,7 @@ export function ConversationView({
     <div ref={listRef} className="flex-1 space-y-3 overflow-y-auto px-4 py-4">
       {timeline.map((item) =>
         item.type === "message" ? (
-          <MessageView key={item.key} message={item.message} />
+          <MessageView key={item.key} message={item.message} now={now} />
         ) : item.type === "tool" ? (
           <ToolCard
             key={item.key}

@@ -1,20 +1,15 @@
 import { cn } from "@/lib/utils";
 import type { UiMessage } from "@/hooks/useAgent";
+import { formatFullTime, formatRelativeTime } from "@/lib/time";
 import { Markdown } from "@/components/Markdown";
 import { ToolCard } from "@/components/ToolCard";
 
-function formatTime(iso?: string): string | null {
-  if (!iso) return null;
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return null;
-  const pad = (n: number) => String(n).padStart(2, "0");
-  return `${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
-}
-
 /**
  * 消息渲染：user 右气泡 / assistant 左文本（Markdown）/ 未配对的工具结果折叠卡片。
+ *
+ * @param now 当前时间戳（由会话视图定时刷新，让「N 分钟前」保持准确）。
  */
-export function MessageView({ message }: { message: UiMessage }) {
+export function MessageView({ message, now }: { message: UiMessage; now?: number }) {
   if (message.role === "tool") {
     return (
       <ToolCard
@@ -34,7 +29,7 @@ export function MessageView({ message }: { message: UiMessage }) {
   // 只给用户消息与 agent 的最终答复（没有 tool_calls）显示时间；
   // 中间的多个工具调用/分步输出不算一次对话。
   const showTime = isUser || !message.toolCalls?.length;
-  const time = showTime ? formatTime(message.ts) : null;
+  const time = showTime ? formatRelativeTime(message.ts, now) : null;
 
   return (
     <div className={cn("flex", isUser ? "justify-end" : "justify-start")}>
@@ -53,7 +48,11 @@ export function MessageView({ message }: { message: UiMessage }) {
             <Markdown text={message.content} />
           </div>
         )}
-        {time && <span className="mt-0.5 px-1 text-[10px] text-muted-foreground">{time}</span>}
+        {time && (
+          <span className="mt-0.5 px-1 text-[10px] text-muted-foreground" title={formatFullTime(message.ts)}>
+            {time}
+          </span>
+        )}
       </div>
     </div>
   );

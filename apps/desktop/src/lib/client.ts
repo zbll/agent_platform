@@ -66,6 +66,11 @@ function withToken(url: string, token: string | undefined): string {
 export class AgentClient {
   /** 单条请求的超时（毫秒）：旧版 core 未实现的方法不会回包，避免 UI 永久挂起。 */
   private static readonly REQUEST_TIMEOUT_MS = 10_000;
+  /**
+   * 运行类请求的超时：一次 run 只有跑完或挂起在审批点才回包，
+   * 真实模型的长输出很容易超过普通请求的 10s，不能按短请求处理。
+   */
+  private static readonly RUN_TIMEOUT_MS = 10 * 60_000;
   private ws: WebSocket | null = null;
   private manuallyClosed = false;
   private seq = 0;
@@ -184,7 +189,11 @@ export class AgentClient {
    * @returns 运行结果；`interrupted === "pending"` 表示挂起在审批点。
    */
   invoke(sessionId: string, content: string): Promise<{ interrupted: unknown }> {
-    return this.request("run.invoke", { sessionId, content }) as Promise<{ interrupted: unknown }>;
+    return this.request(
+      "run.invoke",
+      { sessionId, content },
+      AgentClient.RUN_TIMEOUT_MS,
+    ) as Promise<{ interrupted: unknown }>;
   }
 
   /**
@@ -195,7 +204,11 @@ export class AgentClient {
    * @returns 与 `invoke` 相同。
    */
   resume(sessionId: string, decision: ResumeDecision): Promise<{ interrupted: unknown }> {
-    return this.request("run.resume", { sessionId, decision }) as Promise<{ interrupted: unknown }>;
+    return this.request(
+      "run.resume",
+      { sessionId, decision },
+      AgentClient.RUN_TIMEOUT_MS,
+    ) as Promise<{ interrupted: unknown }>;
   }
 
   /**
@@ -292,22 +305,30 @@ export class AgentClient {
    *
    * @param method 协议 method。
    * @param params 请求参数。
+   * @param timeoutMs 超时毫秒数；运行类请求传更长的值。
    * @returns 服务端的 `result`。
    * @throws 服务端返回错误或超时。
    */
-  private request(method: string, params?: Record<string, unknown>): Promise<unknown> {
+  private request(
+    method: string,
+    params?: Record<string, unknown>,
+    timeoutMs: number = AgentClient.REQUEST_TIMEOUT_MS,
+  ): Promise<unknown> {
     return new Promise((resolve, reject) => {
       const id = ++this.seq;
-      const timer = setTimeout(() => {
-        if (this.pending.delete(id)) reject(new Error(`请求超时: ${method}`));
-      }, AgentClient.REQUEST_TIMEOUT_MS);
+      const timer =
+        timeoutMs > 0
+          ? setTimeout(() => {
+              if (this.pending.delete(id)) reject(new Error(`请求超时: ${method}`));
+            }, timeoutMs)
+          : undefined;
       this.pending.set(id, {
         resolve: (r) => {
-          clearTimeout(timer);
+          if (timer) clearTimeout(timer);
           resolve(r);
         },
         reject: (e) => {
-          clearTimeout(timer);
+          if (timer) clearTimeout(timer);
           reject(e);
         },
       });

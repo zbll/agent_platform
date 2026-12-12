@@ -29,11 +29,16 @@ export function ModelPane(props: {
             )}
           >
             <div className="min-w-0 flex-1">
-              <div className="flex items-center gap-2">
-                <span className="truncate text-sm font-medium">{p.name}</span>
-                {isActive && <Badge>当前生效</Badge>}
+              <div className="flex min-w-0 items-center gap-2">
+                <span className="min-w-0 truncate text-sm font-medium" title={p.name}>
+                  {p.name}
+                </span>
+                {isActive && <Badge className="shrink-0">当前生效</Badge>}
               </div>
-              <div className="truncate text-[11px] text-muted-foreground">
+              <div
+                className="truncate text-[11px] text-muted-foreground"
+                title={`${p.provider} · ${p.model}${p.baseUrl ? ` · ${p.baseUrl}` : ""}`}
+              >
                 {p.provider} · {p.model}
                 {p.baseUrl ? ` · ${p.baseUrl}` : ""}
               </div>

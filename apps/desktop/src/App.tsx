@@ -21,8 +21,7 @@ export default function App() {
           sessions={agent.sessions}
           activeId={agent.activeId}
           conn={agent.conn}
-          theme={theme.preference}
-          onThemeChange={theme.setPreference}
+          sessionStatus={agent.sessionStatus}
           onNew={(workspace) => void agent.createSession(workspace)}
           onSwitch={(id) => void agent.switchSession(id)}
           onRename={(id, title) => void agent.renameSession(id, title)}
@@ -55,6 +54,8 @@ export default function App() {
         <SettingsDialog
           open={settingsOpen}
           onOpenChange={setSettingsOpen}
+          theme={theme.preference}
+          onThemeChange={theme.setPreference}
           getConfig={agent.getProviderConfig}
           saveProfiles={agent.saveProfiles}
           listModels={agent.listModels}

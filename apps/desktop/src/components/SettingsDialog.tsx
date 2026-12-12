@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { Cpu, Plug } from "lucide-react";
+import { Cpu, Palette, Plug } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -10,6 +10,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
+import type { ThemePreference } from "@/hooks/useTheme";
 import type {
   McpServerConfig,
   McpServerInfo,
@@ -19,6 +20,7 @@ import type {
 } from "@agent-platform/shared";
 import { ModelPane } from "./settings/ModelPane";
 import { McpPane } from "./settings/McpPane";
+import { ThemePane } from "./settings/ThemePane";
 import { ProfileEditDialog } from "./settings/ProfileEditDialog";
 import { McpEditDialog } from "./settings/McpEditDialog";
 import { useSettings, type SettingsTab } from "./settings/useSettings";
@@ -26,6 +28,9 @@ import { useSettings, type SettingsTab } from "./settings/useSettings";
 interface SettingsDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  /** 当前主题偏好（外观面板）。 */
+  theme: ThemePreference;
+  onThemeChange: (theme: ThemePreference) => void;
   getConfig: () => Promise<ProviderConfig>;
   saveProfiles: (input: {
     profiles: ProviderProfile[];
@@ -48,7 +53,7 @@ interface SettingsDialogProps {
  * 状态与操作在 `useSettings`，具体面板与二级编辑弹窗拆在 `./settings/*`。
  */
 export function SettingsDialog(props: SettingsDialogProps) {
-  const { open, onOpenChange, getConfig, saveProfiles, listModels, getMcp, saveMcp } = props;
+  const { open, onOpenChange, theme, onThemeChange, getConfig, saveProfiles, listModels, getMcp, saveMcp } = props;
   const {
     tab,
     setTab,
@@ -101,9 +106,10 @@ export function SettingsDialog(props: SettingsDialogProps) {
             <nav className="w-32 shrink-0 space-y-1 border-r pr-2">
               {navItem("model", "模型", <Cpu className="size-3.5" />)}
               {navItem("mcp", "MCP 服务", <Plug className="size-3.5" />)}
+              {navItem("appearance", "外观", <Palette className="size-3.5" />)}
             </nav>
 
-            <div className="min-w-0 flex-1 space-y-3 overflow-y-auto pr-1" style={{ maxHeight: "55vh" }}>
+            <div className="min-w-0 flex-1 space-y-3 overflow-x-hidden overflow-y-auto pr-1" style={{ maxHeight: "55vh" }}>
               {tab === "model" && (
                 <ModelPane
                   profiles={profiles}
@@ -123,6 +129,10 @@ export function SettingsDialog(props: SettingsDialogProps) {
                   onEdit={openMcpEdit}
                   onAdd={() => openMcpEdit("")}
                 />
+              )}
+
+              {tab === "appearance" && (
+                <ThemePane theme={theme} onChange={onThemeChange} />
               )}
 
               {notice && (
