@@ -1,23 +1,35 @@
 import { getEncoding } from "js-tiktoken";
 import type { ContextCategory, ContextStats } from "@agent-platform/shared";
 
-/**
- * 上下文占用估算：
- * - token 用 cl100k_base 计数（与多数 OpenAI/Claude 分词近似）；
- * - 窗口大小按模型名粗略匹配，未知模型按 128k；
- * - 只统计消息、工具定义与系统提示，不含服务端内部开销，属于估算值。
- */
+// 上下文占用估算：
+// - token 用 cl100k_base 计数（与多数 OpenAI/Claude 分词近似）；
+// - 窗口大小优先用 provider 模型列表返回值，缺失时按模型名粗略匹配（未知模型 128k）；
+// - 只统计消息、工具定义与系统提示，不含服务端内部开销，属于估算值。
 
 let encoder: ReturnType<typeof getEncoding> | undefined;
 
-/** 惰性初始化分词器（首次调用会加载 ranks）。 */
+/**
+ * 统计一段文本的 token 数（cl100k_base）。
+ *
+ * 首次调用会加载分词器 ranks；空文本返回 0。
+ *
+ * @param text 待统计文本。
+ * @returns 估算 token 数。
+ */
 export function countTokens(text: string): number {
   if (!text) return 0;
   encoder ??= getEncoding("cl100k_base");
   return encoder.encode(text).length;
 }
 
-/** 按模型名推断上下文窗口（token）。未知模型回退 128k。 */
+/**
+ * 按模型名推断上下文窗口（token）。
+ *
+ * 仅在 provider 模型列表没有返回 `context_window` 时作为回退。
+ *
+ * @param model 模型名（大小写不敏感）。
+ * @returns 推断的窗口大小；未知模型回退 128k。
+ */
 export function contextWindowFor(model: string): number {
   const m = model.toLowerCase();
   if (m.includes("claude")) return 200_000;
@@ -47,7 +59,12 @@ export interface ContextStatsInput {
 
 const MESSAGE_OVERHEAD = 4;
 
-/** 计算上下文占用分类；百分比相对模型上下文窗口。 */
+/**
+ * 计算上下文占用分类与百分比。
+ *
+ * @param input 会话 id、模型名、消息文本、工具定义、系统提示与可选真实窗口。
+ * @returns 各分类 token/百分比及合计占用。
+ */
 export function computeContextStats(input: ContextStatsInput): ContextStats {
   const messageTokens =
     input.messages.reduce((sum, text) => sum + countTokens(text) + MESSAGE_OVERHEAD, 0);

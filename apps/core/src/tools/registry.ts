@@ -2,17 +2,14 @@ import { type ZodTypeAny } from "zod";
 import { zodToJsonSchema } from "zod-to-json-schema";
 import type { RiskLevel, ToolInfo } from "@agent-platform/shared";
 
-/**
- * 工具注册表：全局单例的工具登记/查询/导出。
- *
- * 一个工具 = 元信息（名称/描述/参数 zod schema/风险等级）+ 执行函数（`run`）。
- * 审批（评估风险）与执行（调 `run`）都从这里读，因此**工具的声明即契约**：
- * 新增工具只需 `registerTool` 一次到位，无需改动图或协议。
- *
- * ## 副作用注册
- * 内置工具在各模块顶部自注册（见 `registerBuiltins.ts`），该模块的 import
- * 必须放在需要工具的地方之前（如 graph.ts 顶部）；否则注册表为空。
- */
+// 工具注册表：全局单例的工具登记/查询/导出。
+//
+// 一个工具 = 元信息（名称/描述/参数 zod schema/风险等级）+ 执行函数（`run`）。
+// 审批（评估风险）与执行（调 `run`）都从这里读，因此工具的声明即契约：
+// 新增工具只需 `registerTool` 一次到位，无需改动图或协议。
+//
+// 副作用注册：内置工具在各模块顶部自注册（见 `registerBuiltins.ts`），
+// 该模块的 import 必须放在需要工具的地方之前（如 graph.ts 顶部）；否则注册表为空。
 
 /** 一次工具调用的运行上下文（来自图状态的 `context` 通道）。 */
 export interface ToolContext {
@@ -69,26 +66,40 @@ export function registerTool(tool: RegisteredTool): void {
 }
 
 /**
- * 按名查询工具；未注册返回 `undefined`（审批节点据此把未知工具判为 high 风险）。
+ * 按名查询工具。
+ *
+ * @param name 工具名。
+ * @returns 已注册工具；未注册返回 `undefined`（审批节点据此判为 high 风险）。
  */
 export function getTool(name: string): RegisteredTool | undefined {
   return registry.get(name);
 }
 
-/** 反注册一个工具（MCP 服务断开时回收；静默忽略不存在的名字）。 */
+/**
+ * 反注册一个工具（MCP 服务断开时回收）。
+ *
+ * @param name 工具名；不存在时静默忽略。
+ */
 export function unregisterTool(name: string): void {
   if (!registry.has(name)) return;
   registry.delete(name);
 }
 
-/** 列出全部已注册工具（绑定给模型的 schema、冒烟脚本枚举均走这里）。 */
+/**
+ * 列出全部已注册工具。
+ *
+ * @returns 工具定义数组（绑定给模型的 schema、冒烟脚本枚举均走这里）。
+ */
 export function listTools(): RegisteredTool[] {
   return [...registry.values()];
 }
 
 /**
  * 导出工具的对外元信息（`tools.list` 协议的 data 源）。
- * 内部把 zod schema 转成 JSON Schema 再外发，前端不用了解 zod。
+ *
+ * zod schema 会转成 JSON Schema，前端不用了解 zod。
+ *
+ * @returns 工具名、描述、参数 JSON Schema 与风险等级。
  */
 export function listToolInfo(): ToolInfo[] {
   return listTools().map((t) => ({

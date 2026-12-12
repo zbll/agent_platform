@@ -24,7 +24,7 @@ function setup(): { rt: AgentRuntime; server: ReturnType<typeof startServer>; ht
   };
 }
 
-/** 建连；被拒绝时以 error 事件 reject。 */
+// 建连；被拒绝时以 error 事件 reject。
 function connect(url: string): Promise<WebSocket> {
   return new Promise((resolve, reject) => {
     const ws = new WebSocket(url);
@@ -40,7 +40,7 @@ function connect(url: string): Promise<WebSocket> {
   });
 }
 
-/** 发一条 JSON-RPC 请求并等对应响应。 */
+// 发一条 JSON-RPC 请求并等对应响应。
 function call(ws: WebSocket, id: number, method: string, params?: object): Promise<unknown> {
   ws.send(JSON.stringify({ id, method, params }));
   return new Promise((resolve, reject) => {

@@ -1,7 +1,7 @@
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 
-/** 整段内容本身是 JSON 时按代码块展示（Markdown 会把换行折叠掉，原文反而看不清）。 */
+// 整段内容本身是 JSON 时按代码块展示（Markdown 会把换行折叠掉，原文反而看不清）。
 function prettyJson(text: string): string | undefined {
   const t = text.trim();
   if (!t.startsWith("{") && !t.startsWith("[")) return undefined;
@@ -12,7 +12,9 @@ function prettyJson(text: string): string | undefined {
   }
 }
 
-/** Markdown 渲染（GFM：表格、删除线、任务列表）。样式见 index.css 的 `.markdown`。 */
+/**
+ * Markdown 渲染（GFM：表格、删除线、任务列表）。样式见 index.css 的 `.markdown`。
+ */
 export function Markdown({ text }: { text: string }) {
   const json = prettyJson(text);
   if (json) {

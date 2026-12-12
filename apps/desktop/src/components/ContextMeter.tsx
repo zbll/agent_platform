@@ -15,7 +15,9 @@ function fmtTokens(n: number): string {
   return String(n);
 }
 
-/** 模型下拉框右侧的上下文占用：圆环百分比 + 点开看分类明细。 */
+/**
+ * 模型下拉框右侧的上下文占用：圆环百分比 + 点开看分类明细。
+ */
 export function ContextMeter({ stats, onRefresh }: { stats: ContextStats | null; onRefresh: () => void }) {
   const percent = stats ? Math.max(0, Math.min(100, stats.percent)) : 0;
   const radius = 6.5;

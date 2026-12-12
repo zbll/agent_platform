@@ -1,4 +1,4 @@
-/** 工具调用在界面上的可读化：中文名、参数摘要、状态与 JSON 格式化。 */
+// 工具调用在界面上的可读化：中文名、参数摘要、状态与 JSON 格式化。
 
 export type ToolStatus = "running" | "success" | "failed" | "denied" | "answered" | "pending";
 
@@ -11,6 +11,12 @@ const TOOL_LABELS: Record<string, string> = {
   ask_user: "请求澄清",
 };
 
+/**
+ * 工具名 → 界面展示名。
+ *
+ * @param name 工具名。
+ * @returns 中文展示名；未知工具原样返回。
+ */
 export function toolLabel(name: string): string {
   return TOOL_LABELS[name] ?? name;
 }
@@ -24,7 +30,13 @@ export const STATUS_TEXT: Record<ToolStatus, string> = {
   pending: "无结果",
 };
 
-/** 从工具结果文本判断状态（core 的失败文本以「执行失败/工具不存在」开头）。 */
+/**
+ * 从工具结果文本判断状态。
+ *
+ * @param name 工具名（`ask_user` 视为已回答）。
+ * @param content 工具结果文本（失败以「执行失败/工具不存在」开头）。
+ * @returns 工具状态。
+ */
 export function statusFromResult(name: string, content: string): ToolStatus {
   if (name === "ask_user") return "answered";
   if (/^(执行失败|工具不存在)/.test(content)) return "failed";
@@ -32,7 +44,12 @@ export function statusFromResult(name: string, content: string): ToolStatus {
   return "success";
 }
 
-/** 合并多个工具的状态：失败优先，其次运行中/拒绝/无结果。 */
+/**
+ * 合并多个工具的状态：失败优先，其次运行中/拒绝/无结果。
+ *
+ * @param statuses 单个工具的状态列表。
+ * @returns 聚合后的状态。
+ */
 export function aggregateToolStatus(statuses: ToolStatus[]): ToolStatus {
   if (statuses.includes("failed")) return "failed";
   if (statuses.includes("running")) return "running";
@@ -44,7 +61,12 @@ export function aggregateToolStatus(statuses: ToolStatus[]): ToolStatus {
 
 const SUMMARY_KEYS = ["question", "path", "filename", "dir", "url", "query", "content"];
 
-/** 把参数 JSON 压成一句可读摘要（优先取路径/文件名/URL/问题等关键字段）。 */
+/**
+ * 把参数 JSON 压成一句可读摘要（优先取路径/文件名/URL/问题等关键字段）。
+ *
+ * @param rawArgs 参数 JSON 字符串（可能被截断）。
+ * @returns 用于卡片单行展示的摘要。
+ */
 export function summarizeArgs(rawArgs: string): string {
   const args = parseObject(rawArgs);
   if (!args) {
@@ -68,7 +90,12 @@ export function summarizeArgs(rawArgs: string): string {
   return keys.length > 0 ? `${keys.slice(0, 3).join(", ")}${keys.length > 3 ? " …" : ""}` : "无参数";
 }
 
-/** 输出尽量按 JSON 美化；非 JSON（纯文本/错误）原样显示。 */
+/**
+ * 输出尽量按 JSON 美化；非 JSON（纯文本/错误）原样显示。
+ *
+ * @param text 工具输出文本。
+ * @returns 适合放在 `<pre>` 中展示的文本。
+ */
 export function formatJson(text: string): string {
   try {
     return JSON.stringify(JSON.parse(text), null, 2);

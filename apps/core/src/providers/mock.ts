@@ -4,19 +4,17 @@ import { ChatGenerationChunk, type ChatResult } from "@langchain/core/outputs";
 import type { CallbackManagerForLLMRun } from "@langchain/core/callbacks/manager";
 import type { AppConfig } from "../config";
 
-/**
- * 开发用假模型：无需任何 key / 网络，专为离线测试与本地演示。
- *
- * 规则（设计成能测到完整闭环）：
- *  - 最后一条用户消息包含「询问|clarify」→ 产生一次 `ask_user` 澄清调用；
- *  - 最后一条用户消息包含「备忘|记录」→ 产生一次 `write_memo` 工具调用；
- *  - 最后一条消息是工具结果 → 回答一句（**不再**调用工具，模拟模型拿到结果后收尾）；
- *  - 否则回显收到的消息（前缀 `[mock]`）。
- *
- * 推理规则刻意做成**确定性**的（正则 + 分支），让图像 token 流、审批、持久化
- * 这类机制级测试不依赖真实 LLM 的随机性。实现真实 provider 后保留本文件作为
- * 离线测试替身（`AGENT_MODEL_PROVIDER=mock`）。
- */
+// 开发用假模型：无需任何 key / 网络，专为离线测试与本地演示。
+//
+// 规则（设计成能测到完整闭环）：
+//  - 最后一条用户消息包含「询问|clarify」→ 产生一次 `ask_user` 澄清调用；
+//  - 最后一条用户消息包含「备忘|记录」→ 产生一次 `write_memo` 工具调用；
+//  - 最后一条消息是工具结果 → 回答一句（不再调用工具，模拟模型拿到结果后收尾）；
+//  - 否则回显收到的消息（前缀 `[mock]`）。
+//
+// 推理规则刻意做成确定性的（正则 + 分支），让 token 流、审批、持久化
+// 这类机制级测试不依赖真实 LLM 的随机性。实现真实 provider 后保留本文件作为
+// 离线测试替身（`AGENT_MODEL_PROVIDER=mock`）。
 
 let toolCallSeq = 0;
 
@@ -148,7 +146,11 @@ export class MockChatModel extends BaseChatModel {
     }
   }
 
-  /** LangChain 要求的类型名（展示/日志用）。 */
+  /**
+   * LangChain 要求的类型名（展示/日志用）。
+   *
+   * @returns 固定为 `mock`。
+   */
   _llmType(): string {
     return "mock";
   }

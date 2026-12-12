@@ -1,13 +1,11 @@
-/**
- * 运行时配置：环境变量为准，另支持 `~/.agent-platform/config.toml` 持久化。
- *
- * 读取顺序（前高后低）：环境变量显式设置（provider/model/base_url）> 配置文件
- * `[model]` 段 > 内置默认值。
- *
- * API Key 的处理：**加密落盘**。多套配置档存在 `[providers.<name>]`，key 以
- * `api_key_enc`（AES-GCM 密文）保存；运行时解密到内存（见 security/crypto.ts）。
- * 不再从环境变量读取 key。
- */
+// 运行时配置：环境变量为准，另支持 `~/.agent-platform/config.toml` 持久化。
+//
+// 读取顺序（前高后低）：环境变量显式设置（provider/model/base_url）> 配置文件
+// `[model]` 段 > 内置默认值。
+//
+// API Key 的处理：加密落盘。多套配置档存在 `[providers.<name>]`，key 以
+// `api_key_enc`（AES-GCM 密文）保存；运行时解密到内存（见 security/crypto.ts）。
+// 不再从环境变量读取 key。
 
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
@@ -100,14 +98,17 @@ export const DEFAULT_DB_PATH = "~/.agent-platform/agent.db";
 /** 默认配置文件位置：`~/.agent-platform/config.toml`。 */
 export const DEFAULT_CONFIG_PATH = "~/.agent-platform/config.toml";
 
-/** 展开 `~` 前缀到用户主目录。 */
+// 展开 `~` 前缀到用户主目录。
 function resolveHome(p: string): string {
   return p.startsWith("~/") ? join(homedir(), p.slice(2)) : p;
 }
 
 /**
- * 读取配置文件（`[model]` + `[providers]` + `[mcp]` 段）。文件不存在返回空对象；
- * 存在但非法（TOML 语法错误）则抛错。
+ * 读取配置文件（`[model]` + `[providers]` + `[mcp]` 段）。
+ *
+ * @param path 配置文件路径，支持 `~` 前缀。
+ * @returns 解析后的配置；文件不存在时返回空对象。
+ * @throws 文件存在但无法读取或 TOML 解析失败时抛错。
  */
 export function readConfigFile(path: string = DEFAULT_CONFIG_PATH): PersistedConfig {
   const resolved = resolveHome(path);
@@ -126,8 +127,12 @@ export function readConfigFile(path: string = DEFAULT_CONFIG_PATH): PersistedCon
 }
 
 /**
- * 从配置文件解析全部配置档（含密文）。无 `[providers]` 时把旧的 `[model]`
- * 迁成名为 `default` 的单一档（密文为空）。
+ * 从配置文件解析全部配置档（含密文）。
+ *
+ * 无 `[providers]` 时把旧的 `[model]` 迁成名为 `default` 的单一档。
+ *
+ * @param file `readConfigFile` 的结果。
+ * @returns 配置档列表与当前激活档名（`active`）。
  */
 export function readProfiles(file: PersistedConfig): {
   profiles: StoredProfile[];
@@ -163,7 +168,14 @@ export function readProfiles(file: PersistedConfig): {
 
 /**
  * 把当前激活的 provider/model、配置档列表（含密文）与 `[mcp.servers]` 写入配置文件。
+ *
  * 明文 key 不在此层出现（调用方已加密为 encKey）。
+ *
+ * @param cfg 当前生效的 provider/model/baseUrl。
+ * @param path 目标配置文件路径（支持 `~`）。
+ * @param mcp MCP 配置；无 server 时不写该段。
+ * @param profiles 配置档列表（含密文）。
+ * @param active 当前激活档名。
  */
 export function writeConfigFile(
   cfg: Pick<AppConfig, "provider" | "model" | "baseUrl">,
@@ -192,8 +204,15 @@ export function writeConfigFile(
 }
 
 /**
- * 从环境变量装载配置（默认值见下），可选叠加持久化文件（文件字段覆盖默认值，环境变量仍最高）。
- * 注意：这里**不处理 apiKey**——key 由 runtime 解密配置档后注入。
+ * 从环境变量装载配置，可选叠加持久化文件。
+ *
+ * 优先级：环境变量 > 配置文件字段 > 默认值。这里不处理 apiKey，
+ * key 由 runtime 解密配置档后注入。
+ *
+ * @param env 环境变量来源，默认 `process.env`。
+ * @param file 已解析的配置文件（可选）。
+ * @returns 运行期配置快照。
+ * @throws `AGENT_PORT` 不是 0–65535 的整数时抛错。
  */
 export function loadConfig(env: NodeJS.ProcessEnv = process.env, file?: PersistedConfig): AppConfig {
   const port = Number(env.AGENT_PORT ?? 8765);

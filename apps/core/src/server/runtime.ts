@@ -116,13 +116,13 @@ export class AgentRuntime {
     return this.config.current;
   }
 
-  /** 用当前 cfg 重建模型与编译图（checkpointer 不变，会话保留）。 */
+  // 用当前 cfg 重建模型与编译图（checkpointer 不变，会话保留）。
   private rebuildGraph(): void {
     const model = createChatModel(this.config.current);
     this.graph = buildGraph(model, new BunSqliteCheckpointer(this.db));
   }
 
-  /** 关闭数据库连接（测试/退出时调用）。 */
+  // 关闭数据库连接（测试/退出时调用）。
   close(): void {
     this.db.close();
   }
@@ -130,8 +130,11 @@ export class AgentRuntime {
   /* ---------------- 会话 ---------------- */
 
   /**
-   * 新建一个会话（写入会话索引并返回元数据）。与会话绑定的对话状态按需惰性创建
-   * ——checkpoint 由第一次 invoke 时的 `graph.stream(configurable.thread_id)` 落库。
+   * 新建一个会话（写入会话索引并返回元数据）。
+   *
+   * 与会话绑定的对话状态按需惰性创建——checkpoint 由第一次 invoke 时的
+   * `graph.stream(configurable.thread_id)` 落库。
+   *
    * @param workspace 会话工作区目录（决定工具沙箱边界）。
    * @returns 新会话元数据（`id` 为 UUID，后续 API 的句柄）。
    */
@@ -149,13 +152,21 @@ export class AgentRuntime {
     return meta;
   }
 
-  /** 列出全部会话元数据（置顶优先，再按最近活跃倒序，喂给左侧列表）。 */
+  /**
+   * 列出全部会话元数据。
+   *
+   * @returns 置顶优先，再按最近活跃倒序（喂给左侧列表）。
+   */
   listSessions(): SessionMeta[] {
     return this.sessions.list();
   }
 
   /**
-   * 更新会话元数据（重命名 / 置顶），返回更新后的元数据。
+   * 更新会话元数据（重命名 / 置顶）。
+   *
+   * @param sessionId 会话 id。
+   * @param patch 要修改的字段（标题 / 置顶）。
+   * @returns 更新后的元数据。
    * @throws 会话不存在时抛错（由上层转为错误响应）。
    */
   updateSession(sessionId: string, patch: { title?: string; pinned?: boolean }): SessionMeta {
@@ -167,6 +178,8 @@ export class AgentRuntime {
 
   /**
    * 删除会话：中止其运行、清理免审批记录、删除 checkpoint 与会话索引。
+   *
+   * @param sessionId 会话 id。
    * @throws 会话不存在时抛错（由上层转为错误响应）。
    */
   deleteSession(sessionId: string): void {
@@ -179,7 +192,13 @@ export class AgentRuntime {
     this.sessions.delete(sessionId);
   }
 
-  /** 会话不存在时抛出，由上层转为错误响应。 */
+  /**
+   * 取会话元数据。
+   *
+   * @param sessionId 会话 id。
+   * @returns 会话元数据。
+   * @throws 会话不存在时抛错，由上层转为错误响应。
+   */
   private mustGet(sessionId: string): SessionMeta {
     const meta = this.sessions.get(sessionId);
     if (!meta) throw new Error(`会话不存在: ${sessionId}`);
@@ -188,13 +207,21 @@ export class AgentRuntime {
 
   /**
    * 取会话全量回放：元数据 + 已序列化消息列表（`session.get` 的数据源）。
+   *
+   * @param sessionId 会话 id。
+   * @returns 会话元数据与消息列表。
    * @throws 会话不存在时抛错（由上层转错误响应）。
    */
   async sessionState(sessionId: string): Promise<{ meta: SessionMeta; messages: ChatItem[] }> {
     return { meta: this.mustGet(sessionId), messages: await this.messages(sessionId) };
   }
 
-  /** 会话消息列表（便捷方法，等价于 `sessionState` 的 messages 部分）。空会话返回 []。 */
+  /**
+   * 会话消息列表（`sessionState` 的 messages 部分）。
+   *
+   * @param sessionId 会话 id。
+   * @returns 序列化后的消息；空会话返回 `[]`。
+   */
   async messages(sessionId: string): Promise<ChatItem[]> {
     const gs = await this.graph.getState({ configurable: { thread_id: sessionId } });
     // 空会话没有任何 checkpoint，values.messages 通道未初始化，须默认成空数组。
@@ -203,7 +230,11 @@ export class AgentRuntime {
 
   /**
    * 当前会话的上下文占用估算（`context.get` 的数据源）。
+   *
    * 统计消息、绑定给模型的工具定义与系统提示（当前为空）的 token 占比。
+   *
+   * @param sessionId 会话 id。
+   * @returns 各分类 token/百分比与合计占用。
    */
   async contextStats(sessionId: string): Promise<ContextStats> {
     this.mustGet(sessionId);
@@ -356,7 +387,7 @@ export class AgentRuntime {
     return { finished: !interrupted };
   }
 
-  /** 把若干工具名加入会话级免审批集合（幂等）。 */
+  // 把若干工具名加入会话级免审批集合（幂等）。
   private addExempt(sessionId: string, tools: string[]): void {
     let set = this.exemptions.get(sessionId);
     if (!set) {
@@ -366,27 +397,44 @@ export class AgentRuntime {
     for (const t of tools) set.add(t);
   }
 
-  /** 中止指定会话的当前运行（AbortController.abort；无副作用恢复幂等）。 */
+  /**
+   * 中止指定会话的当前运行。
+   *
+   * @param sessionId 会话 id；没有运行中的任务时无副作用。
+   */
   cancel(sessionId: string): void {
     this.running.get(sessionId)?.abort();
   }
 
-  /** 当前运行配置（冒烟脚本/自检用）。 */
+  // 当前运行配置（冒烟脚本/自检用）。
   cfgOf(): AppConfig {
     return this.config.current;
   }
 
-  /** 设置页展示用：当前 provider 配置（不含 key 值）+ 全部配置档。 */
+  /**
+   * 设置页展示用：当前 provider 配置（不含 key 值）+ 全部配置档。
+   *
+   * @returns 当前激活档信息与配置档列表。
+   */
   configInfo(): ProviderConfig {
     return this.config.info();
   }
 
-  /** 检查当前 provider 凭据是否就绪（mock/ollama 恒可用）。 */
+  /**
+   * 检查当前 provider 凭据是否就绪（mock/ollama 恒可用）。
+   *
+   * @returns `ok` 与供界面展示的提示文案。
+   */
   configCheck(): { ok: boolean; message: string } {
     return this.config.check();
   }
 
-  /** 从 provider 的 Base URL 拉取可用模型列表（优先用显式传入的 key，否则用该档已保存的 key）。 */
+  /**
+   * 从 provider 的 Base URL 拉取可用模型列表。
+   *
+   * @param params provider/baseUrl 与凭据来源（显式 key 优先于配置档已存 key）。
+   * @returns 模型名列表与 provider 返回的上下文窗口；失败时带 `error`。
+   */
   async listModels(params: {
     provider: string;
     baseUrl?: string;
@@ -398,7 +446,13 @@ export class AgentRuntime {
 
   /**
    * 保存整套配置档并把 `active` 设为当前激活档（即时生效）。
-   * key 以密文落盘、解密后注入内存与 cfg；有任务运行中 / 配置档非法时抛错。
+   *
+   * key 以密文落盘、解密后注入内存与 cfg。
+   *
+   * @param input 配置档列表、激活档名与可选明文 key。
+   * @param opts 可覆盖配置文件路径（测试用）。
+   * @returns 保存后的配置信息。
+   * @throws 有任务运行中或配置档非法时抛错。
    */
   applyProfiles(
     input: { profiles: ProviderProfile[]; active: string; keys?: Record<string, string> },
@@ -410,14 +464,26 @@ export class AgentRuntime {
     return this.config.apply(input, opts?.configPath);
   }
 
-  /** 切换到某个已保存的配置档（即时生效）。 */
+  /**
+   * 切换到某个已保存的配置档。
+   *
+   * @param name 配置档名。
+   * @param opts 可覆盖配置文件路径（测试用）。
+   * @returns 切换后的配置信息。
+   * @throws 配置档不存在时抛错。
+   */
   activateProfile(name: string, opts?: { configPath?: string }): ProviderConfig {
     return this.config.activate(name, opts?.configPath);
   }
 
   /**
    * 应用新的 MCP server 配置：断开旧连接 → 连接新 server → 注册工具并重建图 →
-   * 持久化到 config.toml 的 `[mcp]` 段。有任务运行中时拒绝。
+   * 持久化到 config.toml 的 `[mcp]` 段。
+   *
+   * @param servers 服务名 → stdio 配置。
+   * @param opts 可覆盖配置文件路径（测试用）。
+   * @returns 各 server 的连接状态。
+   * @throws 有任务运行中时拒绝。
    */
   async applyMcpConfig(
     servers: Record<string, PersistedMcpServer>,
@@ -429,12 +495,20 @@ export class AgentRuntime {
     return statuses;
   }
 
-  /** 已注册工具的对外元信息（`tools.list` 的数据源）。 */
+  /**
+   * 已注册工具的对外元信息。
+   *
+   * @returns `tools.list` 的数据源。
+   */
   toolsInfo() {
     return listToolInfo();
   }
 
-  /** MCP server 连接状态（`mcp.list` 的数据源）。 */
+  /**
+   * MCP server 连接状态。
+   *
+   * @returns `mcp.list` 的数据源。
+   */
   mcpList(): McpServerStatus[] {
     return this.mcp.list();
   }

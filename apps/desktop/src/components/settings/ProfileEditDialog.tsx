@@ -31,7 +31,9 @@ interface ProfileEditDialogProps {
   onClose: () => void;
 }
 
-/** 二级弹窗：编辑/新建一个 provider 配置档（模型名不在此配置）。 */
+/**
+ * 二级弹窗：编辑/新建一个 provider 配置档（模型名不在此配置）。
+ */
 export function ProfileEditDialog(props: ProfileEditDialogProps) {
   const { profileEdit, canDelete, busy, listModels, onPatchDraft, onApiKeyChange, onSave, onDelete, onClose } = props;
   const [checking, setChecking] = useState(false);
@@ -42,7 +44,7 @@ export function ProfileEditDialog(props: ProfileEditDialogProps) {
     setCheckMsg(null);
   }, [profileEdit]);
 
-  /** 用该配置档已保存的 key 拉一次模型列表来校验凭据。 */
+  // 用输入框中的新 key（若有）或已保存的 key 拉一次模型列表，校验凭据。
   const doCheck = async () => {
     if (!profileEdit) return;
     setChecking(true);

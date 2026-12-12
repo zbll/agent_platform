@@ -10,21 +10,17 @@ import type {
   SessionMeta,
 } from "@agent-platform/shared";
 
-/**
- * WS 协议客户端：core 的 JSON-RPC 请求/响应 + 事件流，封装成 Promise API。
- *
- * 用法：
- * ```ts
- * const client = new AgentClient({ url: "ws://127.0.0.1:8765", onEvent: (ev) => … });
- * await client.connect();
- * const session = await client.createSession();
- * await client.invoke(session.id, "你好");
- * ```
- *
- * 约定与 core 一致：
- * - 请求带自增 `id`，响应按 id 匹配 resolve/reject；
- * - 事件消息不带 `id`，统一交给 `onEvent`（token/tool/interrupt/done/error…）。
- */
+// WS 协议客户端：core 的 JSON-RPC 请求/响应 + 事件流，封装成 Promise API。
+//
+// 用法：
+//   const client = new AgentClient({ url: "ws://127.0.0.1:8765", onEvent: (ev) => … });
+//   await client.connect();
+//   const session = await client.createSession();
+//   await client.invoke(session.id, "你好");
+//
+// 约定与 core 一致：
+// - 请求带自增 `id`，响应按 id 匹配 resolve/reject；
+// - 事件消息不带 `id`，统一交给 `onEvent`（token/tool/interrupt/done/error…）。
 
 /** 请求回包（响应消息与事件消息共用解析，靠 `id` 是否存在区分）。 */
 interface WireMessage {
@@ -43,27 +39,23 @@ export interface AgentClientOptions {
   onclose?: () => void;
 }
 
-/**
- * WS 地址：桌面壳拉起 sidecar 后把实际地址注入 WebView（`__AGENT_WS_URL__`，
- * sidecar 走临时端口以避免与本机其它 core 冲突）；浏览器开发期用 `VITE_AGENT_URL`。
- */
+// WS 地址：桌面壳拉起 sidecar 后把实际地址注入 WebView（`__AGENT_WS_URL__`，
+// sidecar 走临时端口以避免与本机其它 core 冲突）；浏览器开发期用 `VITE_AGENT_URL`。
 function resolveUrl(): string {
   const injected = (globalThis as { __AGENT_WS_URL__?: unknown }).__AGENT_WS_URL__;
   if (typeof injected === "string" && injected.trim()) return injected.trim();
   return (import.meta.env?.VITE_AGENT_URL as string | undefined)?.trim() || "ws://127.0.0.1:8765";
 }
 
-/**
- * 握手 token：桌面壳启动 sidecar 后把随机 token 注入 WebView（`__AGENT_WS_TOKEN__`）；
- * 浏览器开发期可用 `VITE_AGENT_TOKEN` 覆盖。core 未设置 token 时传了也无妨。
- */
+// 握手 token：桌面壳启动 sidecar 后把随机 token 注入 WebView（`__AGENT_WS_TOKEN__`）；
+// 浏览器开发期可用 `VITE_AGENT_TOKEN` 覆盖。core 未设置 token 时传了也无妨。
 function resolveToken(): string | undefined {
   const injected = (globalThis as { __AGENT_WS_TOKEN__?: unknown }).__AGENT_WS_TOKEN__;
   if (typeof injected === "string" && injected.trim()) return injected.trim();
   return (import.meta.env?.VITE_AGENT_TOKEN as string | undefined)?.trim() || undefined;
 }
 
-/** 浏览器 WebSocket 不能自定义请求头，token 只能挂查询参数（与 core 的握手校验对应）。 */
+// 浏览器 WebSocket 不能自定义请求头，token 只能挂查询参数（与 core 的握手校验对应）。
 function withToken(url: string, token: string | undefined): string {
   if (!token) return url;
   const u = new URL(url);
@@ -87,7 +79,11 @@ export class AgentClient {
     this.onEvent = opts.onEvent;
   }
 
-  /** 当前连接是否已打开。 */
+  /**
+   * 当前连接是否已打开。
+   *
+   * @returns WebSocket 处于 OPEN 状态时为 true。
+   */
   get connected(): boolean {
     return this.ws?.readyState === WebSocket.OPEN;
   }
@@ -121,66 +117,132 @@ export class AgentClient {
 
   /* ---------------- 协议方法 ---------------- */
 
+  /**
+   * 新建会话。
+   *
+   * @param workspace 会话工作区目录（可选）。
+   * @returns 新会话元数据。
+   */
   createSession(workspace?: string): Promise<SessionMeta> {
     return this.request("session.create", { workspace }) as Promise<SessionMeta>;
   }
 
+  /**
+   * 列出全部会话元数据。
+   *
+   * @returns 置顶优先、最近活跃倒序的会话列表。
+   */
   listSessions(): Promise<SessionMeta[]> {
     return this.request("session.list") as Promise<SessionMeta[]>;
   }
 
-  /** 重命名 / 置顶会话，返回更新后的元数据。 */
+  /**
+   * 重命名 / 置顶会话。
+   *
+   * @param sessionId 会话 id。
+   * @param patch 要修改的字段（标题 / 置顶）。
+   * @returns 更新后的元数据。
+   */
   updateSession(sessionId: string, patch: { title?: string; pinned?: boolean }): Promise<SessionMeta> {
     return this.request("session.update", { sessionId, ...patch }) as Promise<SessionMeta>;
   }
 
-  /** 删除会话（含其 checkpoint）。 */
+  /**
+   * 删除会话（含其 checkpoint）。
+   *
+   * @param sessionId 会话 id。
+   */
   deleteSession(sessionId: string): Promise<null> {
     return this.request("session.delete", { sessionId }) as Promise<null>;
   }
 
-  /** 取会话消息回放（ChatItem[]）。 */
+  /**
+   * 取会话消息回放。
+   *
+   * @param sessionId 会话 id。
+   * @returns `ChatItem[]`（此处保持 unknown，调用方按协议类型收窄）。
+   */
   getSession(sessionId: string): Promise<unknown> {
     return this.request("session.get", { sessionId });
   }
 
-  /** 取当前会话的上下文占用估算。 */
+  /**
+   * 取当前会话的上下文占用估算。
+   *
+   * @param sessionId 会话 id。
+   * @returns 各分类 token/百分比与合计占用。
+   */
   getContext(sessionId: string): Promise<ContextStats> {
     return this.request("context.get", { sessionId }) as Promise<ContextStats>;
   }
 
-  /** 发起一轮运行，返回后可能挂起在审批点（result.interrupted === "pending"）。 */
+  /**
+   * 发起一轮运行。
+   *
+   * @param sessionId 会话 id。
+   * @param content 用户输入。
+   * @returns 运行结果；`interrupted === "pending"` 表示挂起在审批点。
+   */
   invoke(sessionId: string, content: string): Promise<{ interrupted: unknown }> {
     return this.request("run.invoke", { sessionId, content }) as Promise<{ interrupted: unknown }>;
   }
 
-  /** 恢复挂起的审批 / 澄清（decision 带 kind 判别）。 */
+  /**
+   * 恢复挂起的审批 / 澄清。
+   *
+   * @param sessionId 会话 id。
+   * @param decision 带 `kind` 判别的决策。
+   * @returns 与 `invoke` 相同。
+   */
   resume(sessionId: string, decision: ResumeDecision): Promise<{ interrupted: unknown }> {
     return this.request("run.resume", { sessionId, decision }) as Promise<{ interrupted: unknown }>;
   }
 
+  /**
+   * 中止当前运行。
+   *
+   * @param sessionId 会话 id。
+   */
   cancel(sessionId: string): Promise<null> {
     return this.request("run.cancel", { sessionId }) as Promise<null>;
   }
 
   /* ---------------- 配置 ---------------- */
 
-  /** 读取当前 provider 配置（设置页预填；不含 key 值）。 */
+  /**
+   * 读取当前 provider 配置（设置页预填；不含 key 值）。
+   *
+   * @returns 当前激活档信息与配置档列表。
+   */
   configGet(): Promise<ProviderConfig> {
     return this.request("config.get") as Promise<ProviderConfig>;
   }
 
-  /** 检查当前 provider 凭据是否就绪。 */
+  /**
+   * 检查当前 provider 凭据是否就绪。
+   *
+   * @returns `ok` 与界面提示文案。
+   */
   configCheck(): Promise<{ ok: boolean; message: string }> {
     return this.request("config.check") as Promise<{ ok: boolean; message: string }>;
   }
 
-  /** 切换到某个已保存的配置档。 */
+  /**
+   * 切换到某个已保存的配置档。
+   *
+   * @param name 配置档名。
+   * @returns 切换后的配置信息。
+   */
   activateProfile(name: string): Promise<ProviderConfig> {
     return this.request("config.activate", { name }) as Promise<ProviderConfig>;
   }
 
-  /** 保存整套配置档并激活指定档。 */
+  /**
+   * 保存整套配置档并激活指定档。
+   *
+   * @param input 配置档列表、激活档名与可选明文 key。
+   * @returns 保存后的配置信息。
+   */
   saveProfiles(input: {
     profiles: ProviderProfile[];
     active: string;
@@ -189,7 +251,12 @@ export class AgentClient {
     return this.request("config.saveProfiles", input) as Promise<ProviderConfig>;
   }
 
-  /** 从 provider 的 Base URL 拉取模型名列表（用指定配置档已保存的 key，或直接给明文 key 做校验）。 */
+  /**
+   * 从 provider 的 Base URL 拉取模型名列表。
+   *
+   * @param params provider/baseUrl 与凭据来源（明文 key 优先于配置档已存 key）。
+   * @returns 模型名、provider 返回的上下文窗口与失败原因。
+   */
   listModels(params: {
     provider: string;
     baseUrl?: string;
@@ -199,19 +266,35 @@ export class AgentClient {
     return this.request("models.list", params) as Promise<ModelListResult>;
   }
 
-  /** 列出已配置的 MCP server 及连接状态、配置。 */
+  /**
+   * 列出已配置的 MCP server 及连接状态。
+   *
+   * @returns 各 server 的状态与配置回填信息。
+   */
   mcpList(): Promise<McpServerInfo[]> {
     return this.request("mcp.list") as Promise<McpServerInfo[]>;
   }
 
-  /** 应用新的 MCP server 配置（保存 `[mcp]` 段 + 断开重连）。 */
+  /**
+   * 应用新的 MCP server 配置（保存 `[mcp]` 段 + 断开重连）。
+   *
+   * @param servers 服务名 → stdio 配置。
+   * @returns 各 server 的连接状态。
+   */
   mcpSet(servers: Record<string, McpServerConfig>): Promise<McpServerInfo[]> {
     return this.request("mcp.set", { servers }) as Promise<McpServerInfo[]>;
   }
 
   /* ---------------- 内部实现 ---------------- */
 
-  /** 发一条带 id 的请求，按 id 匹配响应；超时则 reject（防止旧 core 未回包时挂死）。 */
+  /**
+   * 发一条带 id 的请求，按 id 匹配响应。
+   *
+   * @param method 协议 method。
+   * @param params 请求参数。
+   * @returns 服务端的 `result`。
+   * @throws 服务端返回错误或超时。
+   */
   private request(method: string, params?: Record<string, unknown>): Promise<unknown> {
     return new Promise((resolve, reject) => {
       const id = ++this.seq;

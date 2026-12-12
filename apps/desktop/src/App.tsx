@@ -6,7 +6,9 @@ import { ChatArea } from "@/components/ChatArea";
 import { SettingsDialog } from "@/components/SettingsDialog";
 import { TitleBar } from "@/components/TitleBar";
 
-/** 桌面主界面：自绘标题栏 + 左侧会话列表 + 右侧聊天区 + 设置页。 */
+/**
+ * 桌面主界面：自绘标题栏 + 左侧会话列表 + 右侧聊天区 + 设置页。
+ */
 export default function App() {
   const agent = useAgent();
   const theme = useTheme();

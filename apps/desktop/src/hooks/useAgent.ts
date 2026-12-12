@@ -266,7 +266,7 @@ export function useAgent() {
     let cancelled = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
 
-    /** 拉取会话列表刷新侧栏（重连后标题/排序可能已更新）。 */
+    // 拉取会话列表刷新侧栏（重连后标题/排序可能已更新）。
     const refreshSessions = async () => {
       try {
         const sessions = await client.listSessions();
@@ -276,7 +276,7 @@ export function useAgent() {
       }
     };
 
-    /** 连接：失败或断开后 3s 自动重试，直至组件卸载。 */
+    // 连接：失败或断开后 3s 自动重试，直至组件卸载。
     const connect = async () => {
       if (cancelled) return;
       dispatch({ type: "conn", conn: "connecting" });

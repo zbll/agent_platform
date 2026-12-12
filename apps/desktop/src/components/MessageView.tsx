@@ -11,7 +11,9 @@ function formatTime(iso?: string): string | null {
   return `${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
-/** 消息渲染：user 右气泡 / assistant 左文本（Markdown）/ 未配对的工具结果折叠卡片。 */
+/**
+ * 消息渲染：user 右气泡 / assistant 左文本（Markdown）/ 未配对的工具结果折叠卡片。
+ */
 export function MessageView({ message }: { message: UiMessage }) {
   if (message.role === "tool") {
     return (

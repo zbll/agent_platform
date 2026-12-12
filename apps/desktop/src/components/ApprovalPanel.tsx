@@ -22,7 +22,9 @@ function riskVariant(risk: RiskLevel): "destructive" | "secondary" | "outline" {
   return risk === "high" ? "destructive" : risk === "medium" ? "secondary" : "outline";
 }
 
-/** 审批抽屉：展示待审批的工具调用（复选框默认全选），批准/全部拒绝，可选本会话免审批。 */
+/**
+ * 审批抽屉：展示待审批的工具调用（复选框默认全选），批准/全部拒绝，可选本会话免审批。
+ */
 export function ApprovalPanel({ action, onDecide }: ApprovalPanelProps) {
   const [checked, setChecked] = useState<Set<string>>(new Set());
   const [alwaysIds, setAlwaysIds] = useState<Set<string>>(new Set());

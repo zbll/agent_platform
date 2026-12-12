@@ -72,7 +72,9 @@ export function ToolCard({ name, summary, status, input, output, live }: ToolCar
   );
 }
 
-/** 状态标签（工具卡片与工具组共用）。 */
+/**
+ * 状态标签（工具卡片与工具组共用）。
+ */
 export function ToolStatusLabel({ status }: { status: ToolStatus }) {
   return (
     <span className={cn("flex shrink-0 items-center gap-1", STATUS_CLASS[status])}>

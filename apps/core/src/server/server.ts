@@ -66,15 +66,25 @@ export function startServer(cfg: AppConfig, runtime: AgentRuntime) {
   return server;
 }
 
-/** 把 ServerEvent 序列化发给某个连接。事件消息不包含 id，客户端凭 kind 识别。 */
+/**
+ * 把 ServerEvent 序列化发给某个连接。
+ *
+ * @param ws 目标连接。
+ * @param ev 要推送的事件（事件消息不含 id，客户端凭 kind 识别）。
+ */
 function sendEvent(ws: ServerWebSocket<WsPeer>, ev: ServerEvent) {
   ws.send(JSON.stringify(ev));
 }
 
 /**
  * 处理一条入站消息：解析 JSON → `zRequest` 校验 → 按 method 分发。
+ *
  * 非法 JSON / 未通过 schema 校验的消息统一回 `{ ok: false, error }`（id 用 null），
  * 不让坏消息穿透到 runtime。未知 method 由 zod 判别式联合直接拒绝。
+ *
+ * @param ws 请求来源连接。
+ * @param raw 原始消息帧。
+ * @param runtime 会话/图运行入口。
  */
 async function handleMessage(
   ws: ServerWebSocket<WsPeer>,
@@ -232,21 +242,33 @@ async function handleMessage(
   }
 }
 
-/** 发一条 JSON-RPC 响应（带原 id；校验失败时为 null）。 */
+/**
+ * 发一条 JSON-RPC 响应。
+ *
+ * @param ws 目标连接。
+ * @param payload 响应体（带原 id；校验失败时 id 为 null）。
+ */
 function respond(ws: ServerWebSocket<WsPeer>, payload: RPCResponse) {
   ws.send(JSON.stringify(payload));
 }
 
 /**
- * 校验握手携带的 token：优先 `x-agent-token` 头，其次 `?token=` 查询参数
- * （浏览器 WebSocket 无法自定义头，壳注入给 WebView 的 token 走查询参数）。
- * 用常量时间比较，避免逐字节时序泄露。
+ * 校验握手携带的 token。
+ *
+ * 优先 `x-agent-token` 头，其次 `?token=` 查询参数（浏览器 WebSocket 无法自定义头，
+ * 壳注入给 WebView 的 token 走查询参数）。用常量时间比较，避免时序泄露。
+ *
+ * @param req 升级请求。
+ * @param url 解析后的请求 URL。
+ * @param expected 期望 token。
+ * @returns 携带的 token 是否匹配。
  */
 function isAuthorized(req: Request, url: URL, expected: string): boolean {
   const presented = req.headers.get("x-agent-token") ?? url.searchParams.get("token") ?? "";
   return safeEqual(presented, expected);
 }
 
+// 常量时间字符串比较（长度不同直接返回 false）。
 function safeEqual(a: string, b: string): boolean {
   const bufA = Buffer.from(a);
   const bufB = Buffer.from(b);

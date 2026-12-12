@@ -82,7 +82,9 @@ function groupByWorkspace(sessions: SessionMeta[]): Array<{ key: string; label: 
   }));
 }
 
-/** 左侧会话列表：新建 / 切换 / 重命名 / 置顶，按工作区分组且分组可折叠。 */
+/**
+ * 左侧会话列表：新建 / 切换 / 重命名 / 置顶，按工作区分组且分组可折叠。
+ */
 export function Sidebar({
   sessions,
   activeId,
@@ -127,7 +129,7 @@ export function Sidebar({
     setOpen(false);
   };
 
-  /** 调系统目录选择器（Tauri 环境）；返回的绝对路径写回输入框。 */
+  // 调系统目录选择器（Tauri 环境）；返回的绝对路径写回输入框。
   const pickWorkspace = async () => {
     setPickError(null);
     try {
@@ -144,7 +146,7 @@ export function Sidebar({
     setEditingId(s.id);
     setEditTitle(s.title);
   };
-  /** 失焦保存：标题非空且有变化才提交；Esc 触发时跳过。 */
+  // 失焦保存：标题非空且有变化才提交；Esc 触发时跳过。
   const commitEdit = () => {
     const id = editingId;
     const skip = skipSaveRef.current;
@@ -391,7 +393,9 @@ export function Sidebar({
   );
 }
 
-/** 可折叠的分组外壳（置顶 / 各工作区共用）。 */
+/**
+ * 可折叠的分组外壳（置顶 / 各工作区共用）。
+ */
 function SessionGroup(props: {
   label: string;
   title?: string;

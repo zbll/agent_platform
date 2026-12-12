@@ -44,7 +44,11 @@ export class ProfileStore {
     return this.keyFor(this.activeName);
   }
 
-  /** 配置档的对外形态（key 值不回传，只给 hasKey）。 */
+  /**
+   * 配置档的对外形态（key 值不回传）。
+   *
+   * @returns 每个配置档的名称/provider/model/baseUrl 与 hasKey。
+   */
   publicProfiles(): ProviderProfile[] {
     return this.profiles.map((p) => ({
       name: p.name,
@@ -55,7 +59,12 @@ export class ProfileStore {
     }));
   }
 
-  /** 设置页展示用：当前 provider 配置（不含 key 值）+ 全部配置档。 */
+  /**
+   * 设置页展示用：当前 provider 配置（不含 key 值）+ 全部配置档。
+   *
+   * @param cfg 当前运行配置。
+   * @returns 当前激活档信息与配置档列表。
+   */
   info(cfg: AppConfig): ProviderConfig {
     return {
       provider: cfg.provider,
@@ -68,8 +77,12 @@ export class ProfileStore {
   }
 
   /**
-   * 应用一整套配置档并切到 `active`：合并/加密 key、校验 provider，返回新的运行配置。
-   * 校验失败时抛错且不修改当前状态。
+   * 应用一整套配置档并切到 `active`：合并/加密 key、校验 provider。
+   *
+   * @param input 配置档列表、激活档名与可选明文 key。
+   * @param cfg 当前运行配置（保留 host/port/dbPath 等非 provider 字段）。
+   * @returns 切换后的运行配置。
+   * @throws 配置档为空、激活档不存在或 provider 非法时抛错，且不修改当前状态。
    */
   apply(
     input: { profiles: ProviderProfile[]; active: string; keys?: Record<string, string> },
@@ -110,7 +123,12 @@ export class ProfileStore {
   }
 }
 
-/** 用当前 cfg 兜一个名为 `default` 的配置档（无持久化配置档时）。 */
+/**
+ * 用当前 cfg 兜一个名为 `default` 的配置档（无持久化配置档时）。
+ *
+ * @param cfg 当前运行配置。
+ * @returns 仅有 provider/model/baseUrl 的单个配置档。
+ */
 export function profileFromCfg(cfg: AppConfig): StoredProfile {
   return {
     name: "default",

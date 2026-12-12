@@ -1,15 +1,13 @@
-/**
- * 前后端 WebSocket 协议（JSON-RPC 风格）。
- *
- * 这是前端 ⇄ core(sidecar) 之间**唯一**的通信契约：
- * - 请求/响应：客户端发起，服务端逐条应答（`{ id }` 关联）；
- * - 事件流：服务端主动推送（无 `id`，前端凭 `kind` 识别）。
- *
- * 协议稳定后换任何客户端壳（桌面壳、CLI）都不动核心。所有消息体经 zod
- * 校验（{zRequest}），非法消息在 server 层被拒绝并返回错误响应。
- *
- * 消息示例见各 schema 的 `@example`；完整调用流程可对照 apps/core/script/smoke.mjs。
- */
+// 前后端 WebSocket 协议（JSON-RPC 风格）。
+//
+// 这是前端 ⇄ core(sidecar) 之间唯一的通信契约：
+// - 请求/响应：客户端发起，服务端逐条应答（`{ id }` 关联）；
+// - 事件流：服务端主动推送（无 `id`，前端凭 `kind` 识别）。
+//
+// 协议稳定后换任何客户端壳（桌面壳、CLI）都不动核心。所有消息体经 zod
+// 校验（{zRequest}），非法消息在 server 层被拒绝并返回错误响应。
+//
+// 消息示例见各 schema 的 `@example`；完整调用流程可对照 apps/core/script/smoke.mjs。
 import { z } from "zod";
 import type { AgentMeta, ApprovalDecision, PendingAction, ToolEventPayload } from "./types";
 

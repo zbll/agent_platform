@@ -12,7 +12,11 @@ export class McpService {
 
   constructor(private readonly onToolsChanged: () => void) {}
 
-  /** 启动时连接配置里的 server；失败不影响服务启动。 */
+  /**
+   * 启动时连接配置里的 server；失败不影响服务启动。
+   *
+   * @param servers 服务名 → stdio 配置；空对象表示不连接。
+   */
   async connectIfNeeded(servers?: Record<string, PersistedMcpServer>): Promise<void> {
     this.cfg = servers ?? {};
     if (!servers || Object.keys(servers).length === 0) return;
@@ -20,7 +24,14 @@ export class McpService {
     if (this.manager.registeredToolNames().length > 0) this.onToolsChanged();
   }
 
-  /** 应用新配置：断开旧连接 → 连接新 server → 注册工具 → 通知重建图。 */
+  /**
+   * 应用新配置：断开旧连接 → 连接新 server → 注册工具 → 通知重建图。
+   *
+   * @param servers 服务名 → stdio 配置。
+   * @param taskRunning 是否有任务正在运行（有则拒绝调整）。
+   * @returns 各 server 的连接状态。
+   * @throws 有任务运行时抛错。
+   */
   async apply(
     servers: Record<string, PersistedMcpServer>,
     taskRunning: boolean,
@@ -35,7 +46,11 @@ export class McpService {
     return statuses;
   }
 
-  /** 各 server 连接状态（`mcp.list` 的数据源）。 */
+  /**
+   * 各 server 连接状态。
+   *
+   * @returns `mcp.list` 的数据源。
+   */
   list(): McpServerStatus[] {
     return this.manager.statuses();
   }

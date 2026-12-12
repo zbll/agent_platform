@@ -20,7 +20,9 @@ interface McpEditDialogProps {
   onClose: () => void;
 }
 
-/** 二级弹窗：添加/编辑一个 MCP stdio 服务。 */
+/**
+ * 二级弹窗：添加/编辑一个 MCP stdio 服务。
+ */
 export function McpEditDialog(props: McpEditDialogProps) {
   const { mcpEdit, busy, onPatchDraft, onSave, onDelete, onClose } = props;
   return (

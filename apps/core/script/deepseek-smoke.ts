@@ -1,14 +1,12 @@
-/**
- * 真实 provider（DeepSeek / OpenAI 兼容）端到端冒烟。
- * 验证：真实模型 → 绑定工具 schema → 发起工具调用 → 审批挂起 → 批准 → 写文件 → 收尾。
- *
- * 用法（这是开发脚本，key 直接取自 AGENT_API_KEY 环境变量，仅用于本次运行）：
- *   AGENT_MODEL_PROVIDER=openai-compatible \
- *   AGENT_MODEL_NAME=deepseek-chat \
- *   AGENT_BASE_URL=https://api.deepseek.com \
- *   AGENT_API_KEY=sk-xxxx \
- *   bun script/deepseek-smoke.ts
- */
+// 真实 provider（DeepSeek / OpenAI 兼容）端到端冒烟。
+// 验证：真实模型 → 绑定工具 schema → 发起工具调用 → 审批挂起 → 批准 → 写文件 → 收尾。
+//
+// 用法（这是开发脚本，key 直接取自 AGENT_API_KEY 环境变量，仅用于本次运行）：
+//   AGENT_MODEL_PROVIDER=openai-compatible \
+//   AGENT_MODEL_NAME=deepseek-chat \
+//   AGENT_BASE_URL=https://api.deepseek.com \
+//   AGENT_API_KEY=sk-xxxx \
+//   bun script/deepseek-smoke.ts
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";

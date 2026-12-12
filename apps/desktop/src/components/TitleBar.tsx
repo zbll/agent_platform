@@ -5,7 +5,7 @@ import { cn } from "@/lib/utils";
 
 const inTauri = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 
-/** 调用 Tauri 窗口 API（动态 import，浏览器 dev 下不加载）。 */
+// 调用 Tauri 窗口 API（动态 import，浏览器 dev 下不加载）。
 async function windowAction(action: "minimize" | "toggleMaximize" | "close") {
   if (!inTauri) return;
   const { getCurrentWindow } = await import("@tauri-apps/api/window");
@@ -13,7 +13,9 @@ async function windowAction(action: "minimize" | "toggleMaximize" | "close") {
   await win[action]();
 }
 
-/** 自绘标题栏：桌面壳内可拖动、双击最大化，提供最小化/最大化/关闭；浏览器 dev 只显示品牌栏。 */
+/**
+ * 自绘标题栏：桌面壳内可拖动、双击最大化，提供最小化/最大化/关闭；浏览器 dev 只显示品牌栏。
+ */
 export function TitleBar() {
   const [maximized, setMaximized] = useState(false);
 

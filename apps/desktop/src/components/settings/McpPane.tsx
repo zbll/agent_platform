@@ -11,7 +11,9 @@ function statusBadge(r: McpRow) {
   return <Badge variant="outline">未知</Badge>;
 }
 
-/** MCP 面板：服务卡片（状态 / 启用停用 / 编辑）+ 添加。 */
+/**
+ * MCP 面板：服务卡片（状态 / 启用停用 / 编辑）+ 添加。
+ */
 export function McpPane(props: {
   rows: McpRow[];
   busy: boolean;

@@ -18,6 +18,9 @@ export type TimelineItem =
  * - assistant 消息里的 `tool_calls` 与其后的 tool 结果（`toolCallId` 相同）合并；
  * - 连续的工具调用（中间没有正文/用户消息）折叠成一个工具组，避免一次运行刷出一长串卡片；
  * - 有正文的 assistant 消息作为普通消息展示，其后的调用另行成组。
+ *
+ * @param messages 会话消息（含 tool 结果）。
+ * @returns 按展示顺序排列的消息/工具/工具组。
  */
 export function buildTimeline(messages: UiMessage[]): TimelineItem[] {
   const results = new Map<string, UiMessage>();

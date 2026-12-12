@@ -36,18 +36,31 @@ export class ConfigService {
     this.current = { ...cfg, apiKey: this.profiles.activeKey() };
   }
 
-  /** 设置页展示用：当前 provider 配置（不含 key 值）+ 全部配置档。 */
+  /**
+   * 设置页展示用：当前 provider 配置（不含 key 值）+ 全部配置档。
+   *
+   * @returns 当前激活档信息与配置档列表。
+   */
   info(): ProviderConfig {
     return this.profiles.info(this.current);
   }
 
-  /** 检查当前 provider 凭据是否就绪（mock/ollama 恒可用）。 */
+  /**
+   * 检查当前 provider 凭据是否就绪（mock/ollama 恒可用）。
+   *
+   * @returns `ok` 与供界面展示的提示文案。
+   */
   check(): { ok: boolean; message: string } {
     if (hasProviderCredentials(this.current)) return { ok: true, message: "凭据已就绪" };
     return { ok: false, message: "缺少 API Key（请在该配置档填入）" };
   }
 
-  /** 从 provider 的 Base URL 拉取模型列表，并缓存其返回的上下文窗口。 */
+  /**
+   * 从 provider 的 Base URL 拉取模型列表，并缓存其返回的上下文窗口。
+   *
+   * @param params provider/baseUrl 与凭据来源（显式 key 优先于配置档已存 key）。
+   * @returns 模型名列表与上下文窗口；失败时带 `error`。
+   */
   async listModels(params: {
     provider: string;
     baseUrl?: string;
@@ -64,7 +77,11 @@ export class ConfigService {
     return result;
   }
 
-  /** 当前模型在模型列表里返回的上下文窗口（没有则 undefined，由调用方回退估算）。 */
+  /**
+   * 当前模型在模型列表里返回的上下文窗口。
+   *
+   * @returns token 数；没有缓存时返回 `undefined`，由调用方回退估算。
+   */
   contextWindow(): number | undefined {
     return this.modelContexts.get(
       this.current.provider,
@@ -73,7 +90,14 @@ export class ConfigService {
     );
   }
 
-  /** 保存整套配置档并切换激活档（校验、加密、重建图、落盘）。 */
+  /**
+   * 保存整套配置档并切换激活档（校验、加密、重建图、落盘）。
+   *
+   * @param input 配置档列表、激活档名与可选明文 key。
+   * @param configPath 可覆盖配置文件路径（测试用）。
+   * @returns 保存后的配置信息。
+   * @throws 配置档为空、激活档不存在或 provider 非法时抛错。
+   */
   apply(
     input: { profiles: ProviderProfile[]; active: string; keys?: Record<string, string> },
     configPath?: string,
@@ -85,7 +109,14 @@ export class ConfigService {
     return this.info();
   }
 
-  /** 切换到某个已保存的配置档。 */
+  /**
+   * 切换到某个已保存的配置档。
+   *
+   * @param name 配置档名。
+   * @param configPath 可覆盖配置文件路径（测试用）。
+   * @returns 切换后的配置信息。
+   * @throws 配置档不存在时抛错。
+   */
   activate(name: string, configPath?: string): ProviderConfig {
     if (!this.profiles.profiles.some((p) => p.name === name)) {
       throw new Error(`配置档不存在: ${name}`);
@@ -93,7 +124,11 @@ export class ConfigService {
     return this.apply({ profiles: this.profiles.publicProfiles(), active: name }, configPath);
   }
 
-  /** 把当前配置 + 配置档 + MCP 配置写回配置文件。 */
+  /**
+   * 把当前配置 + 配置档 + MCP 配置写回配置文件。
+   *
+   * @param configPath 可覆盖配置文件路径（默认用启动时的路径）。
+   */
   persist(configPath?: string): void {
     writeConfigFile(
       this.current,

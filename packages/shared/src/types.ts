@@ -1,13 +1,11 @@
-/**
- * 领域模型：core 与桌面前端共享的纯数据类型。
- *
- * 本文件的类型与 langgraph / langchain 无关——core 内部用 langchain 的
- * `BaseMessage` 承载对话消息，对外一律序列化为这里的轻量 DTO 再走 WS 协议。
- * 前端只消费这些结构，不依赖任何运行框架的具体类型；协议因此保持稳定，
- * 换任何客户端（桌面壳、CLI、测试脚本）都不用动核心。
- *
- * 地址：packages/shared（前后端经 workspace 依赖直接引用本文件源码）。
- */
+// 领域模型：core 与桌面前端共享的纯数据类型。
+//
+// 本文件的类型与 langgraph / langchain 无关——core 内部用 langchain 的
+// `BaseMessage` 承载对话消息，对外一律序列化为这里的轻量 DTO 再走 WS 协议。
+// 前端只消费这些结构，不依赖任何运行框架的具体类型；协议因此保持稳定，
+// 换任何客户端（桌面壳、CLI、测试脚本）都不用动核心。
+//
+// 地址：packages/shared（前后端经 workspace 依赖直接引用本文件源码）。
 
 /**
  * 工具风险等级。

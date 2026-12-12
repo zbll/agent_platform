@@ -4,16 +4,14 @@ import { z } from "zod";
 import { registerTool, unregisterTool } from "../tools/registry";
 import type { PersistedMcpServer } from "../config";
 
-/**
- * MCP 客户端管理器：把配置文件里的 `[mcp.servers]` 逐个连接（v1 仅 stdio），
- * 把各 server 的远端 tool 拉平注册进工具注册表。
- *
- * 设计要点：
- * - 工具命名 `服务名_工具名`，避免与内置工具撞名；参数用宽松 record schema
- *   （schema 详情由远端 server 校验），风险默认 medium（走审批）；
- * - 断开（close）时反注册其全部工具，并把 client 清理掉；
- * - 每个 server 独立连接，单个失败不影响其余。
- */
+// MCP 客户端管理器：把配置文件里的 `[mcp.servers]` 逐个连接（v1 仅 stdio），
+// 把各 server 的远端 tool 拉平注册进工具注册表。
+//
+// 设计要点：
+// - 工具命名 `服务名_工具名`，避免与内置工具撞名；参数用宽松 record schema
+//   （schema 详情由远端 server 校验），风险默认 medium（走审批）；
+// - 断开（close）时反注册其全部工具，并把 client 清理掉；
+// - 每个 server 独立连接，单个失败不影响其余。
 
 /** 服务的对外状态（`mcp.list` 的 data；`config` 供设置页回填）。 */
 export interface McpServerStatus {
@@ -33,7 +31,12 @@ export class McpManager {
   /** 各 server 的原始配置（供设置页回填）。 */
   private readonly configs = new Map<string, PersistedMcpServer>();
 
-  /** 逐个连接配置里的 server，返回各 server 状态（单个失败不中断整体）。 */
+  /**
+   * 逐个连接配置里的 server，单个失败不中断整体。
+   *
+   * @param servers 服务名 → stdio 配置。
+   * @returns 每个 server 的连接状态（含失败原因与配置回填信息）。
+   */
   async connectAll(servers: Record<string, PersistedMcpServer>): Promise<McpServerStatus[]> {
     const statuses: McpServerStatus[] = [];
     for (const [name, cfg] of Object.entries(servers)) {
@@ -62,7 +65,11 @@ export class McpManager {
     return statuses;
   }
 
-  /** 各 server 当前状态（含启动失败的服务及其错误、配置）。 */
+  /**
+   * 各 server 当前状态（含启动失败的服务及其错误、配置）。
+   *
+   * @returns 连接状态列表。
+   */
   statuses(): McpServerStatus[] {
     const map = new Map(this.lastStatus);
     for (const name of this.clients.keys()) {
@@ -71,12 +78,18 @@ export class McpManager {
     return [...map.values()];
   }
 
-  /** 全部已注册的 MCP 工具名（供回滚/统计）。 */
+  /**
+   * 全部已注册的 MCP 工具名（供回滚/统计）。
+   *
+   * @returns 工具名数组。
+   */
   registeredToolNames(): string[] {
     return [...this.ownership.keys()];
   }
 
-  /** 断开全部连接，并反注册其拉进来的工具。 */
+  /**
+   * 断开全部连接，并反注册其拉进来的工具。
+   */
   close(): void {
     for (const name of this.ownership.keys()) unregisterTool(name);
     this.ownership.clear();

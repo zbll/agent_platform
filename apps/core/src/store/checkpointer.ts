@@ -18,17 +18,15 @@ import type {
 } from "@langchain/langgraph-checkpoint";
 import type { RunnableConfig } from "@langchain/core/runnables";
 
-/**
- * 基于 bun:sqlite 的持久化 checkpointer。
- *
- * 官方 @langchain/langgraph-checkpoint-sqlite 依赖 better-sqlite3（native addon）
- * 在 bun 下无法安装（见 docs/architecture.md §2.2），故用 bun 内置 bun:sqlite
- * 自实现 BaseCheckpointSaver，接口与 MemorySaver 对齐，序列化沿用
- * langgraph 内置的 JsonPlusSerializer。
- *
- * 表结构参考 langgraph 官方 sqlite 架构（checkpoints + checkpoint_writes）。
- * 注意：bun:sqlite 为同步 API，langgraph 回调是 async 的，这里直接 await 同步结果。
- */
+// 基于 bun:sqlite 的持久化 checkpointer。
+//
+// 官方 @langchain/langgraph-checkpoint-sqlite 依赖 better-sqlite3（native addon）
+// 在 bun 下无法安装（见 docs/architecture.md §2.2），故用 bun 内置 bun:sqlite
+// 自实现 BaseCheckpointSaver，接口与 MemorySaver 对齐，序列化沿用
+// langgraph 内置的 JsonPlusSerializer。
+//
+// 表结构参考 langgraph 官方 sqlite 架构（checkpoints + checkpoint_writes）。
+// 注意：bun:sqlite 为同步 API，langgraph 回调是 async 的，这里直接 await 同步结果。
 
 interface SqlCheckpointRow {
   thread_id: string;
@@ -350,7 +348,11 @@ export class BunSqliteCheckpointer extends BaseCheckpointSaver {
     );
   }
 
-  /** 删除某线程的全部 checkpoint（会话删除/重置时用）。 */
+  /**
+   * 删除某线程的全部 checkpoint（会话删除/重置时用）。
+   *
+   * @param threadId 会话 id。
+   */
   async deleteThread(threadId: string): Promise<void> {
     this.db.query(`DELETE FROM checkpoints WHERE thread_id = ?`).run(threadId);
     this.db.query(`DELETE FROM checkpoint_writes WHERE thread_id = ?`).run(threadId);

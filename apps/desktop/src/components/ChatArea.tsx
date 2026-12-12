@@ -71,13 +71,15 @@ function fmtContextWindow(n: number): string {
   return String(n);
 }
 
-/** 模型下拉项：provider 返回了上下文窗口时附带显示（如 128k）。 */
+// 模型下拉项：provider 返回了上下文窗口时附带显示（如 128k）。
 function modelOptionLabel(model: string, contexts: Record<string, number>): string {
   const window = contexts[model];
   return window ? `${model} · ${fmtContextWindow(window)}` : model;
 }
 
-/** 主聊天区：消息（Markdown）+ 内联工具卡片 + 流式输出 + 输入框（右下角模型选择）。 */
+/**
+ * 主聊天区：消息（Markdown）+ 内联工具卡片 + 流式输出 + 输入框（右下角模型选择）。
+ */
 export function ChatArea(props: ChatAreaProps) {
   const {
     activeId,

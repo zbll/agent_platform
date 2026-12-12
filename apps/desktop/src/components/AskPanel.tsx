@@ -17,7 +17,9 @@ interface AskPanelProps {
   onAnswer: (text: string) => void;
 }
 
-/** 澄清抽屉：ask_user 挂起时展示问题与作答框。 */
+/**
+ * 澄清抽屉：ask_user 挂起时展示问题与作答框。
+ */
 export function AskPanel({ action, onAnswer }: AskPanelProps) {
   const [text, setText] = useState("");
   const open = action?.kind === "ask_user";

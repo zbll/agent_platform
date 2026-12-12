@@ -9,6 +9,9 @@ import type { ChatItem } from "@agent-platform/shared";
  * - AI 消息携带的 tool_calls 转成 `toolCalls` 数组（id/name/argsText）；
  * - tool 消息带 `toolCallId`，前端据此把结果挂到对应卡片；
  * - `additional_kwargs.ts` 转成消息时间。
+ *
+ * @param m 任意 BaseMessage（langchain 内部形态）。
+ * @returns 前端可直接渲染的对外形态。
  */
 export function serializeMessage(m: BaseMessage): ChatItem {
   const role = m instanceof HumanMessage ? "user" : m instanceof AIMessage ? "assistant" : "tool";
@@ -29,7 +32,12 @@ export function serializeMessage(m: BaseMessage): ChatItem {
   return item;
 }
 
-/** 把一条消息压成用于 token 估算的文本（角色 + 内容 + 工具调用/结果 id）。 */
+/**
+ * 把一条消息压成用于 token 估算的文本。
+ *
+ * @param m 任意 BaseMessage。
+ * @returns 包含角色、内容、工具调用/结果 id 的文本。
+ */
 export function messageText(m: BaseMessage): string {
   const role = m instanceof HumanMessage ? "user" : m instanceof AIMessage ? "assistant" : "tool";
   const content = typeof m.content === "string" ? m.content : JSON.stringify(m.content);

@@ -55,7 +55,12 @@ export interface McpEditState {
   draft: McpDraft;
 }
 
-/** 编辑行 → 协议里的 ProviderProfile（不含 key）。 */
+/**
+ * 编辑行 → 协议里的 ProviderProfile（不含 key）。
+ *
+ * @param rows 设置页编辑行。
+ * @returns 用于 `config.saveProfiles` 的配置档列表。
+ */
 export const toProfiles = (rows: ProfileRow[]): ProviderProfile[] =>
   rows.map((p) => ({
     name: p.name.trim(),
@@ -64,7 +69,12 @@ export const toProfiles = (rows: ProfileRow[]): ProviderProfile[] =>
     baseUrl: p.baseUrl.trim() || undefined,
   }));
 
-/** ProviderConfig.profiles → 编辑行（带 hasKey 供界面提示）。 */
+/**
+ * ProviderConfig.profiles → 编辑行（带 hasKey 供界面提示）。
+ *
+ * @param c 服务端返回的配置信息。
+ * @returns 设置页列表行。
+ */
 export const rowsFromConfig = (c: ProviderConfig): ProfileRow[] =>
   (c.profiles ?? []).map((p) => ({
     name: p.name,
@@ -74,7 +84,12 @@ export const rowsFromConfig = (c: ProviderConfig): ProfileRow[] =>
     hasKey: Boolean(p.hasKey),
   }));
 
-/** McpServerInfo → 编辑/展示行。 */
+/**
+ * McpServerInfo → 编辑/展示行。
+ *
+ * @param s 服务端返回的 MCP 服务状态。
+ * @returns 设置页 MCP 行。
+ */
 export const mcpRowFromInfo = (s: McpServerInfo): McpRow => ({
   key: s.name,
   name: s.name,

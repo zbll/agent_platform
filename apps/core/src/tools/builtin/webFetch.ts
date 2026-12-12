@@ -2,16 +2,14 @@ import { z } from "zod";
 import { registerTool } from "../registry";
 import { assertPublicUrl } from "../sandbox";
 
-/**
- * 内置工具 `web_fetch`：抓取公网网页纯文本。
- *
- * - 定位：网页调研/信息收集（低风险，只读，自动放行）；
- * - 防护：`assertPublicUrl` 拒绝一切内网/回环地址（SSRF）；
- * - 上传方无需 key，15s 超时防挂起。
- *
- * 写法说明：本文件被 `registerBuiltins.ts` import，即触发自注册；
- * `maxLength` 有默认值（缺省 5000 字符）但允许调用方显式覆盖。
- */
+// 内置工具 `web_fetch`：抓取公网网页纯文本。
+//
+// - 定位：网页调研/信息收集（低风险，只读，自动放行）；
+// - 防护：`assertPublicUrl` 拒绝一切内网/回环地址（SSRF）；
+// - 不需要 key，15s 超时防挂起。
+//
+// 本文件被 `registerBuiltins.ts` import 即触发自注册；
+// `maxLength` 有默认值（缺省 5000 字符）但允许调用方显式覆盖。
 
 /** 参数 schema：url 必填合法 http(s)；maxLength 限制截断长度。 */
 const WebFetchSchema = z.object({

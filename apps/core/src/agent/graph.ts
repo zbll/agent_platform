@@ -17,15 +17,13 @@ import type { ToolContext } from "../tools/registry";
 // 副作用导入：确保 buildGraph 前所有内置工具已注册。
 import "../tools/registerBuiltins";
 
-/**
- * ReAct 图（设计文档 §4.3）：
- *
- *   START → agent → (有 tool_calls?) → approve → (批准?) → execute_tools → agent…
- *                       │无          │含 ask_user        │拒绝
- *                       └→ END       └→ ask →…          └→ agent（被告知拒绝）
- *
- * approve / ask 两个节点用 interrupt() 挂起，由外部（server 层）带着用户决策/回答 resume。
- */
+// ReAct 图（设计文档 §4.3）：
+//
+//   START → agent → (有 tool_calls?) → approve → (批准?) → execute_tools → agent…
+//                       │无          │含 ask_user        │拒绝
+//                       └→ END       └→ ask →…          └→ agent（被告知拒绝）
+//
+// approve / ask 两个节点用 interrupt() 挂起，由外部（server 层）带着用户决策/回答 resume。
 
 /**
  * 模型流式输出的 token 增量经 langgraph config 逐 run 传给 agent 节点，
@@ -63,7 +61,12 @@ function exemptToolsOf(config: RunnableConfig): ExemptTools | undefined {
   return config.configurable?.[EXEMPT_TOOLS_KEY] as ExemptTools | undefined;
 }
 
-/** agent 节点：让模型基于历史消息生成回复或工具调用。 */
+/**
+ * 构建 agent 节点：让模型基于历史消息生成回复或工具调用。
+ *
+ * @param boundLl 已绑定工具 schema 的 chat model。
+ * @returns langgraph 节点函数（流式输出经 token sink 转发）。
+ */
 function makeAgentNode(boundLl: Runnable<BaseMessage[], AIMessage>) {
   return async (s: AgentStateType, config: RunnableConfig) => {
     // 走流式接口：增量文本经 config 里的 token sink 逐段发出（对应协议 token 事件，前端"流式打字"），

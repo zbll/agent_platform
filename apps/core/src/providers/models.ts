@@ -1,14 +1,12 @@
-/**
- * 从 provider 的 Base URL 拉取可用模型列表，供设置页动态选择模型名。
- *
- * 各 provider 的列模型端点不同：
- * - `openai-compatible`：OpenAI 风格 `GET {base}/models`（base 若已以 `/v1` 结尾则直接拼）；
- * - `anthropic`：`GET {base}/v1/models`，需 `x-api-key` 与 `anthropic-version`；
- * - `ollama`：`GET {base}/api/tags`（默认 `http://127.0.0.1:11434`）；
- * - `mock`：固定返回 `mock-default`。
- *
- * 拉取失败不抛错，而是返回 `{ models: [], error }`，让前端回退到手动输入。
- */
+// 从 provider 的 Base URL 拉取可用模型列表（含上下文窗口），供设置页/聊天区使用。
+//
+// 各 provider 的列模型端点不同：
+// - `openai-compatible`：OpenAI 风格 `GET {base}/models`（base 若已以 `/v1` 结尾则直接拼）；
+// - `anthropic`：`GET {base}/v1/models`，需 `x-api-key` 与 `anthropic-version`；
+// - `ollama`：`GET {base}/api/tags`（默认 `http://127.0.0.1:11434`）；
+// - `mock`：固定返回 `mock-default`。
+//
+// 拉取失败不抛错，而是返回 `{ models: [], error }`，让前端回退到手动输入。
 
 import type { ModelListResult } from "@agent-platform/shared";
 
@@ -21,7 +19,7 @@ export interface ModelListParams {
 
 const FETCH_TIMEOUT_MS = 8_000;
 
-/** 从 provider 的模型条目里提取上下文窗口（不同厂商字段名不一致）。 */
+// 从 provider 的模型条目里提取上下文窗口（不同厂商字段名不一致）。
 function extractContextWindow(item: unknown): number | undefined {
   if (!item || typeof item !== "object") return undefined;
   const o = item as Record<string, unknown>;
@@ -34,7 +32,7 @@ function extractContextWindow(item: unknown): number | undefined {
   return extractContextWindow(o.top_provider);
 }
 
-/** 汇总一组模型条目的上下文窗口（没有的模型不写入）。 */
+// 汇总一组模型条目的上下文窗口（没有的模型不写入）。
 function collectContextWindows(items: unknown[], idOf: (item: any) => string | undefined) {
   const map: Record<string, number> = {};
   for (const item of items) {
@@ -50,8 +48,10 @@ function trimBase(base: string | undefined, fallback: string): string {
 }
 
 /**
- * 按 provider 拉取模型名列表。
- * @param params provider + 可选 baseUrl/key
+ * 按 provider 拉取模型名列表与上下文窗口。
+ *
+ * @param params provider + 可选 baseUrl/key。
+ * @returns 模型名、provider 返回的上下文窗口（可能为空）与失败原因。
  */
 export async function listAvailableModels(params: ModelListParams): Promise<ModelListResult> {
   const key = params.apiKey;

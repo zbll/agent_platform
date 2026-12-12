@@ -4,18 +4,16 @@ import { z } from "zod";
 import { registerTool } from "../registry";
 import { resolveInWorkspace } from "../sandbox";
 
-/**
- * 内置工具 `doc_read`：从工作区内的常见文档提取纯文本。
- *
- * 支持格式：txt/md/csv/json/log（直接文本）、pdf、docx、xlsx、pptx。
- * 全部走**纯 JS 库本地解析**（unpdf / mammoth / read-excel-file / jszip），
- * 内容不上传。低风险只读，自动放行。
- *
- * pptx 没有现成成熟纯 JS 抽取库，这里用 jszip 解包后正则抓 `<a:t>` 文本，
- * 对以文本为主的幻灯片足够用。
- *
- * @throws 不支持的扩展名 / 文件不存在 / 解析失败时抛错（graph 会转成 ToolMessage）。
- */
+// 内置工具 `doc_read`：从工作区内的常见文档提取纯文本。
+//
+// 支持格式：txt/md/csv/json/log（直接文本）、pdf、docx、xlsx、pptx。
+// 全部走纯 JS 库本地解析（unpdf / mammoth / read-excel-file / jszip），内容不上传。
+// 低风险只读，自动放行。
+//
+// pptx 没有现成成熟纯 JS 抽取库，这里用 jszip 解包后正则抓 `<a:t>` 文本，
+// 对以文本为主的幻灯片足够用。
+//
+// 不支持的扩展名 / 文件不存在 / 解析失败时抛错（graph 会转成 ToolMessage）。
 
 const DEFAULT_MAX_CHARS = 100_000;
 
@@ -37,7 +35,7 @@ const FORMATS: Record<string, string> = {
   ".pptx": "pptx",
 };
 
-/** 解 XML 实体（pptx 文本断行提取用）。 */
+// 解 XML 实体（pptx 文本断行提取用）。
 function decodeXml(s: string): string {
   return s
     .replace(/&amp;/g, "&")

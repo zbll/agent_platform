@@ -4,7 +4,9 @@ import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
 import type { ProfileRow } from "./types";
 
-/** 模型面板：配置档列表（当前生效标记 / 设为生效 / 设置）+ 新建。 */
+/**
+ * 模型面板：配置档列表（当前生效标记 / 设为生效 / 设置）+ 新建。
+ */
 export function ModelPane(props: {
   profiles: ProfileRow[];
   activeName: string | null;
