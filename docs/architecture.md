@@ -88,7 +88,7 @@ graph TB
     MCP --> TOOL
 ```
 
-通信链路：**前端 ⇄ (WebSocket, 127.0.0.1) ⇄ bun sidecar**。Rust 壳负责启动 sidecar 并注入鉴权 token；业务数据不经过 Rust，避免高频事件流在进程间反复拷贝。
+通信链路：**前端 ⇄ (WebSocket, 127.0.0.1) ⇄ bun sidecar**。Rust 壳负责启动 sidecar 并注入鉴权 token；业务数据不经过 Rust，避免高频事件流在进程间反复拷贝。sidecar 以 `AGENT_PORT=0` 由系统分配端口（壳从启动日志解析实际地址，再经 `window.__AGENT_WS_URL__` 注入 WebView），因此可与本机其它 core 并存。
 
 安全边界：sidecar 只监听 loopback；握手校验随机 token（由壳经环境变量 `AGENT_WS_TOKEN` 注入，不暴露在命令行参数上，防本机 `ps` 窥探）。客户端以 `?token=` 查询参数或 `x-agent-token` 头携带同一 token，服务端常量时间比较；`/healthz` 保持公开供壳探测就绪。未设置 token 时不校验，仅限本机开发。
 
@@ -343,7 +343,7 @@ agent_platform/
 |---|---|---|
 | **M1 核心 loop（纯 bun，无 UI）** | Provider 抽象 + chat 节点 + react 子图 + 1 个工具（`web_fetch`）+ MemorySaver + 本地 WS 服务与协议 | 命令行 `bun run core` 起服务；用 curl/ws 客户端发消息，能看到 token 流与工具调用；`interrupt` 后可 resume |
 | **M2 可用的 agent** | 真实 provider 接入（`@langchain/openai`/`anthropic`/`ollama`，OpenAI 兼容已用 DeepSeek 验证）；`BunSqliteCheckpointer`（bun:sqlite）+ 会话索引；跨实例/重启恢复测试；配置 TOML 化 + MCP v1（stdio） | 多会话持久化可恢复；审批流程完整；核心单测+图集成测试过 |
-| **M3 桌面壳 + UI** | Tauri 工程搭建；前端会话列表/聊天/工具卡片/审批抽屉；sidecar 打包链路（单文件编译与 WS token 鉴权已完成） | 双击 .app 能完成一轮"搜索→汇总→写文件"全流程 |
+| **M3 桌面壳 + UI** | Tauri 工程搭建；前端会话列表/聊天/工具卡片/审批抽屉；sidecar 打包链路（壳、临时端口、token 注入已完成；安装包验收待做） | 双击 .app 能完成一轮"搜索→汇总→写文件"全流程 |
 | **M4 生态扩展** | 多套 provider 配置档 + 模型在聊天右下角选择；MCP 服务启用/停用；AskUser/澄清；会话级免审批（均已实现）；MCP http/sse 与 `.mcp.json` 沿用（待做） | 多档切换 / 模型选择 / 启停可用；`.mcp.json` 待做 |
 | **M5 发布** | 打包、签名（必要时公证）、更新通道、首次引导（配 key/工作区） | 干净机器可安装即用 |
 

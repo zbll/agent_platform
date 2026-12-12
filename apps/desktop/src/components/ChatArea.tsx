@@ -36,6 +36,10 @@ interface ChatAreaProps {
   }) => Promise<{ models: string[]; error?: string }>;
 }
 
+/** 桌面壳会注入 WS 地址；浏览器 dev 没有，需要另外起 core。 */
+const inDesktopShell =
+  typeof (globalThis as { __AGENT_WS_URL__?: unknown }).__AGENT_WS_URL__ === "string";
+
 /** 主聊天区：消息列表 + 流式打字 + 工具日志 + 输入框（右下角模型选择）+ 审批/澄清抽屉。 */
 export function ChatArea(props: ChatAreaProps) {
   const {
@@ -112,8 +116,13 @@ export function ChatArea(props: ChatAreaProps) {
     return (
       <div className="flex flex-1 items-center justify-center text-sm text-muted-foreground">
         <p className="max-w-xs text-center">
-          选一个会话继续，或点左侧「新建」开始新对话。<br />
-          （先确保 core 已在运行：<code className="rounded bg-muted px-1">bun run core</code>）
+          选一个会话继续，或点左侧「新建」开始新对话。
+          {!inDesktopShell && (
+            <>
+              <br />
+              （先确保 core 已在运行：<code className="rounded bg-muted px-1">bun run core</code>）
+            </>
+          )}
         </p>
       </div>
     );

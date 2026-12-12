@@ -6,7 +6,7 @@
 
 类似 Claude Code 的**通用办公 agent 桌面应用**。核心是一个跑在 bun 上的 langgraph agent（`apps/core`），通过本地 WebSocket 对外提供服务；桌面壳（Tauri）尚未搭建。
 
-当前进度：M1/M2 已完成（ReAct 审批循环 + 多 provider + sqlite 持久化 + token/tool 事件 + config.toml 配置化 + MCP v1）；M3 前端骨架已建（apps/desktop，React + Vite + shadcn/ui，含设置页），桌面壳（Tauri）未做；AskUser（澄清）与会话级免审批已做。
+当前进度：M1/M2 已完成（ReAct 审批循环 + 多 provider + sqlite 持久化 + token/tool 事件 + config.toml 配置化 + MCP v1）；M3 前端骨架与 Tauri 2 桌面壳已建（壳负责启动 sidecar、分配临时端口并注入 token）；AskUser（澄清）与会话级免审批已做。剩余：安装包打包验收、MCP http/sse 与 `.mcp.json`。
 
 ## 快速命令
 
@@ -16,6 +16,8 @@ bun test                  # 全部单测（bun:test，位于 apps/core/test）
 bunx tsc --noEmit -p apps/core/tsconfig.json   # 类型检查
 AGENT_DB_PATH=:memory: bun run core           # 启动 WS 服务（默认 mock provider）
 bun run desktop           # 启动前端 dev server（apps/desktop，默认 5173）
+bun run shell             # 启动 Tauri 桌面壳（需 Rust + MSVC Build Tools）
+bun run shell:build       # 打包当前平台桌面安装包
 bun run sidecar           # 编译 core 为单文件 sidecar（apps/core/dist/agent-core）
 bun --cwd apps/core script/smoke.mjs             # mock 审批闭环冒烟
 ```
@@ -48,6 +50,7 @@ provider 默认由环境变量配置：`AGENT_MODEL_PROVIDER`（mock/openai-comp
 6. **不要给 `interrupt` 显式泛型**：langgraph 1.x 把它当 payload/resume 统一类型用，显式泛型会让类型报错；用 `as ApprovalDecision` 收窄 resume 值即可。`Command` 传给 `graph.stream` 也需要 `as never`（类型签名的节点名方案过严）。
 7. **API key 加密落盘**：key 以 AES-GCM 密文存 `config.toml`（`api_key_enc`），主密钥在 `~/.agent-platform/secret.key`（见 `security/crypto.ts`）；绝不把明文 key 写进代码/提交。新增 key 相关逻辑走加密工具，不再使用环境变量。
 8. **动态 import 的第三方包要写子路径**：`bun build --compile` 会连动态 import 一起打包，根导出不存在会直接构建失败。已踩过：`read-excel-file` v9 的 `exports` 只有子路径，须 `import("read-excel-file/universal")` 并用其 `readSheet`（默认导出已改为返回全部 sheet）。改了动态依赖后跑一次 `bun run sidecar`。
+9. **Tauri sidecar 约定**：core 产物须按 `<name>-<target-triple>[.exe]` 放在 `apps/desktop/src-tauri/binaries/`（`apps/desktop/script/prepare-sidecar.mjs` 自动编译并复制，该目录被 `src-tauri/.gitignore` 忽略）。壳生成随机 token 后经 `AGENT_WS_TOKEN` 传给 sidecar，并设 `AGENT_PORT=0` 让 sidecar 用系统分配端口；壳从 sidecar 输出的 `[core] ws://host:port` 解析实际地址，然后把 `window.__AGENT_WS_URL__` 与 `window.__AGENT_WS_TOKEN__` 一起注入 WebView——不要改成命令行参数或写进前端构建产物。壳与独立 core 可并存（端口不冲突），但默认共用同一个 `agent.db`。
 
 ## 新增改动时的检查清单
 

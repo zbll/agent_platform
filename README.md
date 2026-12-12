@@ -9,7 +9,7 @@
 ```text
 apps/
   core/      agent 核心（bun + langgraph），本地 WS 服务，sidecar
-  desktop/   Tauri 桌面壳（M3 再建）
+  desktop/   Tauri 2 桌面壳（src-tauri，薄壳）+ React 前端（Vite）
 packages/
   shared/    core 与前端共享的类型 / zod 协议 / 数据模型
 ```
@@ -21,7 +21,13 @@ bun install        # 安装全部 workspace 依赖
 bun test           # 运行测试（core 里的图/工具单测）
 bun run core       # 启动 core WS 服务（默认 127.0.0.1:8765，provider=mock 无需 key）
 bun run desktop    # 启动前端 dev server（http://localhost:5173）
+bun run shell      # 启动 Tauri 桌面壳（需 Rust + MSVC Build Tools；自动编译 sidecar）
+bun run shell:build # 打包当前平台桌面安装包
 ```
+
+> 桌面壳生成随机 token，并让 sidecar 监听**临时端口**（`AGENT_PORT=0`），再把实际 WS 地址与 token
+> 一起注入 WebView；因此不会和本机已有的 core 抢 8765。两者默认仍共用 `~/.agent-platform/agent.db`，
+> 同时运行时避免并发写。前端 dev（浏览器）仍默认连 `ws://127.0.0.1:8765`，可用 `VITE_AGENT_URL` 覆盖。
 
 参数走环境变量（见 `apps/core/src/config.ts`）：
 
@@ -79,7 +85,27 @@ AGENT_BASE_URL=https://api.deepseek.com AGENT_API_KEY=sk-xxxx \
 bun script/deepseek-smoke.ts
 ```
 
-### 构建 sidecar（M3 前置）
+### 桌面壳（M3）
+
+需要 Rust（stable-msvc）与 Visual Studio Build Tools 的 C++ 工作负载；WebView2 Win11 自带。
+
+```bash
+bun run shell        # tauri dev：先编译 sidecar，再起 Vite 与 Tauri 窗口
+bun run shell:build  # tauri build：产出当前平台安装包
+```
+
+壳侧流程（`apps/desktop/src-tauri/src/lib.rs`）：生成随机 token → 以 sidecar 拉起
+`agent-core`（`AGENT_WS_TOKEN` 走环境变量、`AGENT_PORT=0` 用系统分配端口）→ 从 sidecar
+输出的 `[core] ws://host:port` 读出实际地址 → 用 `initialization_script` 把
+`window.__AGENT_WS_URL__` 与 `window.__AGENT_WS_TOKEN__` 注入 WebView → 退出时终止子进程。
+sidecar 由 `apps/desktop/script/prepare-sidecar.mjs` 编译并按 `<name>-<target-triple>`
+复制到 `src-tauri/binaries/`（Tauri 的 externalBin 约定）。
+
+> 首次 `bun run shell:build` 会从 GitHub 下载 WiX/NSIS 打包工具；受限网络下可能失败。
+> 此时可用 `bunx tauri build --no-bundle` 产出 release exe，再把
+> `src-tauri/binaries/agent-core-<triple>[.exe]` 复制为 exe 同目录的 `agent-core[.exe]`，按便携版运行。
+
+### 构建 sidecar（独立调试）
 
 ```bash
 bun run sidecar        # 产出 apps/core/dist/agent-core(.exe)
@@ -111,5 +137,6 @@ AGENT_WS_TOKEN=your-token ./apps/core/dist/agent-core
 - [x] M4 多套 provider 配置档（列表切换）+ 模型名在聊天输入框右下角从 Base URL 动态拉取选择
 - [x] M4 MCP 服务启用/停用
 - [x] M3 前置：sidecar 单文件编译 + WS 握手 token 鉴权
-- [ ] M3 剩余：Tauri 桌面壳 + sidecar 打包链路（壳启动/监督、token 注入 WebView）
+- [x] M3 Tauri 2 桌面壳：sidecar 启动 / 临时端口 / token 与 URL 注入 / 退出回收
+- [ ] M3 剩余：安装包打包与验收（release + sidecar 已实跑；本机网络无法拉取 WiX/NSIS，安装包待补）
 - [ ] M4 剩余：MCP http/sse 与 `.mcp.json` 沿用

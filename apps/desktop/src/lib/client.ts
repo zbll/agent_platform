@@ -42,6 +42,16 @@ export interface AgentClientOptions {
 }
 
 /**
+ * WS 地址：桌面壳拉起 sidecar 后把实际地址注入 WebView（`__AGENT_WS_URL__`，
+ * sidecar 走临时端口以避免与本机其它 core 冲突）；浏览器开发期用 `VITE_AGENT_URL`。
+ */
+function resolveUrl(): string {
+  const injected = (globalThis as { __AGENT_WS_URL__?: unknown }).__AGENT_WS_URL__;
+  if (typeof injected === "string" && injected.trim()) return injected.trim();
+  return (import.meta.env?.VITE_AGENT_URL as string | undefined)?.trim() || "ws://127.0.0.1:8765";
+}
+
+/**
  * 握手 token：桌面壳启动 sidecar 后把随机 token 注入 WebView（`__AGENT_WS_TOKEN__`）；
  * 浏览器开发期可用 `VITE_AGENT_TOKEN` 覆盖。core 未设置 token 时传了也无妨。
  */
@@ -71,9 +81,7 @@ export class AgentClient {
   private readonly pending = new Map<number, { resolve: (r: unknown) => void; reject: (e: Error) => void }>();
 
   constructor(opts: AgentClientOptions = {}) {
-    // 默认连本机 core；开发/多实例可用 VITE_AGENT_URL 覆盖。
-    const envUrl = (import.meta.env?.VITE_AGENT_URL as string | undefined)?.trim();
-    this.url = withToken(opts.url ?? envUrl ?? "ws://127.0.0.1:8765", resolveToken());
+    this.url = withToken(opts.url ?? resolveUrl(), resolveToken());
     this.onEvent = opts.onEvent;
   }
 

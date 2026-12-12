@@ -61,7 +61,8 @@ export function startServer(cfg: AppConfig, runtime: AgentRuntime) {
     },
   });
 
-  console.log(`[core] ws://${cfg.host}:${cfg.port}  (provider=${cfg.provider})`);
+  // port 可能为 0（由系统分配），日志里报实际端口，壳据此解析 WS URL。
+  console.log(`[core] ws://${cfg.host}:${server.port}  (provider=${cfg.provider})`);
   return server;
 }
 

@@ -14,5 +14,6 @@ export default defineConfig({
   resolve: {
     alias: { "@": path.resolve(import.meta.dirname, "src") },
   },
-  server: { port: 5173 },
+  // 桌面壳按 devUrl 固定等 5173；端口被占时直接失败，避免 Tauri 连到错误端口。
+  server: { port: 5173, strictPort: true },
 });
