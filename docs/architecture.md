@@ -41,7 +41,7 @@
 
 > 备选：若完全不接受 Rust，可退化为「Electron 壳 + bun sidecar」，或「bun 起本地服务 + 系统 WebView 简易壳」。推荐 Tauri。
 
-### 2.2 运行时探测结论（bun 1.3.8 + @langchain/langgraph ^1.7.8 / @langchain/core ^1.5.4）
+### 2.2 运行时探测结论（骨架阶段 bun 1.3.8；当前 bun 1.4.5 + @langchain/langgraph ^1.7.8 / @langchain/core ^1.5.4）
 
 以下为骨架阶段实测结论（**已验证**）：
 
@@ -50,7 +50,7 @@
 3. `graph.stream()` 在 bun 上**必须 `await` 后再迭代**——它返回 Promise，解包后是一个 `IterableReadableStreamWithAbortSignal`；第一轮事件里含 `__interrupt__` 通道。这与 Node 文档里的直接 `for await` 用法不同。**边界注意**：传入非法输入（如 `stream(undefined)`）会抛 `EmptyInputError`。
 4. `MemorySaver` 内存 checkpointer 可用；`getState` / `updateState` / 按 `thread_id` 会话隔离可用。
 5. **持久化方案被排除**：`@langchain/langgraph-checkpoint-sqlite` 依赖 `better-sqlite3`（native addon，装包时 gyp 编译失败），且另一依赖路径 `node:sqlite` 在 bun 1.3.8 上无法 resolve。
-   → 结论：不引第三方 sqlite 包。用 bun 内置 `bun:sqlite` 实现一个 `BaseCheckpointerSaver` 子类（接口在 `@langchain/langgraph-checkpoint`），把 checkpoint 表落到本地 `.db` 文件。**待验证**：该实现与 langgraph 内部 checkpoint 数据结构对齐（有官方类型可参考，工作量约半天）。
+   → 结论：不引第三方 sqlite 包。用 bun 内置 `bun:sqlite` 实现一个 `BaseCheckpointSaver` 子类（接口在 `@langchain/langgraph-checkpoint`），把 checkpoint 表落到本地 `.db` 文件。**已验证**：自实现 `BunSqliteCheckpointer` 与 `MemorySaver` 语义对齐，跨实例恢复由 `apps/core/test/checkpoint.test.ts` 覆盖。
 
 > 后续把 `@langchain/*` 各 provider 包在 bun 上的可用性列入 Roadmap-M2 验证项（它们多基于 fetch/eventsource，大概率兼容，但需实测）。
 
@@ -111,6 +111,7 @@ graph TD
 
 - 顶层是一个 **supervisor 图**（意图路由），内部挂**子图**。每个"能力域"（文档处理、网页调研、未来加的垂直流程）都是一个独立子图，可独立测试、独立开关。这是 LangGraph 相对"单条 ReAct 循环"的价值所在：能力与流程可组合、可编排。
 - v1 只有 `chat` 与 `react`（通用 ReAct，绑定全部已启用的工具）。`wf` 子图留接口，不在 v1 实现。
+- **实现现状**：v1 落地为单条 ReAct 审批图（`agent → approve/ask → execute_tools`），supervisor 路由与子图拆分留待后续；当前只有一个"能力域"。
 
 ### 4.2 状态定义
 
@@ -233,7 +234,7 @@ graph TB
 
 ## 7. MCP 集成
 
-- 客户端用 `@modelcontextprotocol/sdk`，按配置连接 MCP server（stdio / HTTP），把远端 tools 拉平成本地工具 + 权限策略映射。
+- 客户端用 `@modelcontextprotocol/sdk`，按配置连接 MCP server（v1 已实现 stdio；HTTP/SSE 待做），把远端 tools 拉平成本地工具 + 权限策略映射。
   - **已实现（v1）**：stdio 客户端（`apps/core/src/mcp/manager.ts`），`config.toml` 的 `[mcp.servers]` 配置，
     启动时连接并注册工具（命名 `服务名_工具名`，风险默认 medium），`mcp.list` 查状态、`mcp.set` 应用并重连（设置页可增删改）；
     每个 server 支持 `enabled` 启停（停用的不连接、不注册工具，`mcp.list` 状态为 `disabled`）；HTTP/SSE、`.mcp.json` 沿用待做。
@@ -252,7 +253,7 @@ graph TB
   - **模型名不在设置页配置**：在聊天输入框右下角从当前档 Base URL 拉取并选择（`models.list` 拉列表，
     `config.saveProfiles` 写回当前档 model 并即时重建图）。
   - 旧配置（仅 `[model]`）启动时自动迁移为名为 `default` 的单档；旧 `api_key_env` 若其值形如密钥则加密迁移（`api_key_enc`）。
-- **会话**：`~/.agent-platform/sessions/*.db`（bun:sqlite）。
+- **会话**：`~/.agent-platform/agent.db`（bun:sqlite，会话索引与 checkpoint 同库）。
   - langgraph checkpoint 表：**自实现 `BunSqliteCheckpointer`**（实测官方方案不可用，见 §2.2）。
   - 会话索引表（id、标题、created_at、last_active、workspace、消息预览），供左侧会话列表。
 - **key 加密落盘**：API key 以 AES-GCM 密文保存在 `config.toml`（`api_key_enc`），主密钥单独在 `~/.agent-platform/secret.key`；供运行时解密。不再从环境变量读取 key。
@@ -268,28 +269,29 @@ graph TB
 | method | 入参 | 说明 |
 |---|---|---|
 | `session.create` | `{ workspace? }` | 新建会话，返回会话元数据（`id`） |
-| `session.list` / `session.get` | | 会话管理 |
+| `session.list` / `session.get` | — / `{ sessionId }` | 列出会话元数据 / 取会话消息（`ChatItem[]`） |
 | `session.update` | `{ sessionId, title?, pinned? }` | 重命名 / 置顶 |
 | `session.delete` | `{ sessionId }` | 删除会话（含其 checkpoint） |
+| `tools.list` | — | 已注册工具及参数 JSON Schema |
 | `run.invoke` | `{ sessionId, content }` | 发起一轮 agent 运行 |
 | `run.resume` | `{ sessionId, decision }`，`decision.kind` 为 `tool_approval`（`allows`/`always`）或 `ask_user`（`answer`） | 恢复 interrupt（审批/澄清） |
 | `run.cancel` | `{ sessionId }` | 中止 |
-| `config.get` / `config.check` | 设置读取与凭据检查 | 配置管理 |
+| `config.get` / `config.check` | — | 读取当前配置（不回传 key）/ 检查凭据是否就绪 |
 | `config.saveProfiles` | `{ profiles, active, keys? }` | 保存多套 provider 配置档并激活（key 加密落盘） |
 | `config.activate` | `{ name }` | 切换激活的配置档（即时生效） |
-| `models.list` | `{ provider, base_url?, profileName? }` | 从 Base URL 拉取模型名列表（用该档已存 key） |
-| `mcp.list` / `mcp.set` | 查询状态 / 替换 `[mcp.servers]` 并重连 | MCP 服务管理（v1 已实现，设置页可增删改） |
+| `models.list` | `{ provider, baseUrl?, profileName? }` | 从 Base URL 拉取模型名列表（用该档已存 key） |
+| `mcp.list` / `mcp.set` | — / `{ servers }` | 查询状态 / 替换 `[mcp.servers]` 并重连 |
 
 后端 → 前端（事件流）：
 
 | event | 载荷 | 前端渲染 |
 |---|---|---|
-| `token` | 增量文本 | 流式打字 |
-| `state` | 图状态快照 | 会话时间线 |
-| `tool.start` / `tool.end` | 工具名、输入输出摘要 | 工具卡片展开/收起 |
+| `token` | `{ text }` | 流式打字 |
+| `state` | `{ node? }` | 节点完成信号；完整消息在 `done` 后经 `session.get` 同步 |
+| `tool` | `{ payload: { kind: "start" \| "end", callId, name, summary, ok? } }` | 工具卡片展开/收起 |
 | `interrupt` | `PendingAction` | 审批抽屉 / 澄清气泡 |
-| `session.updated` | 会话元数据 | 左侧列表刷新（预留，当前以 `session.list` 刷新替代） |
-| `error` | 错误信息 | 错误条 |
+| `done` | — | 一轮结束（前端固化流式文本并拉取权威消息） |
+| `error` | `{ error }` | 错误条 |
 
 前端不直接调用 langgraph，只消费该协议；协议稳定后，换任何客户端/壳（比如加一个 CLI）都不用动核心。
 
@@ -304,21 +306,22 @@ agent_platform/
 ├── apps/
 │   ├── core/                  # bun + langgraph 核心（sidecar，业务重心）
 │   │   ├── src/
-│   │   │   ├── agent/         # 图定义、supervisor、React 子图、审批节点
+│   │   │   ├── agent/         # ReAct 审批图与状态定义
 │   │   │   ├── tools/         # 工具实现 + 权限策略 + 沙箱
 │   │   │   ├── providers/     # Provider 工厂与适配
 │   │   │   ├── security/      # API Key 加密（AES-GCM，本地主密钥）
 │   │   │   ├── mcp/           # MCP 客户端
 │   │   │   ├── store/         # BunSqliteCheckpointer + 会话索引
-│   │   │   └── server/        # WS 服务、协议、事件推送
-│   │   ├── protocol.test.ts / *.test.ts   # bun:test 单测 + 图集成测试
+│   │   │   └── server/        # WS 服务、运行时、事件推送
+│   │   ├── test/              # bun:test 单测 + 图集成测试
 │   │   └── package.json
 │   └── desktop/               # Tauri 壳
-│       ├── src-tauri/         # Rust：窗口、sidecar 启停、系统能力
+│       ├── src-tauri/         # Rust：窗口、sidecar 启停、token 注入
+│       ├── script/            # prepare-sidecar：编译并复制 externalBin
 │       └── src/               # React + Vite 前端（设置页拆在 components/settings/）
 ├── packages/
 │   └── shared/                # 共享 TS 类型 + Zod 协议 schema（core 与 desktop 共用）
-└── package.json               # workspace 根（pnpm workspaces 或 bun workspaces）
+└── package.json               # workspace 根（bun workspaces：apps/*, packages/*）
 ```
 
 > 包管理：先 `bun`（项目要求 bun 生态统一）；若多人协作需要严格 lockfile 再评 pnpm workspaces。core 直接用 bun 跑，desktop 的 Vite 用 node_modules 由 bun 安装亦可运行。
@@ -329,11 +332,11 @@ agent_platform/
 
 | # | 项 | 影响 | 对策 |
 |---|----|----|----|
-| 1 | `@langchain/*` provider 包在 bun 上的兼容性 | 中 | M2 里程碑先做 smoke 验证；大胆假设，先用 OpenAI 兼容 + Ollama 打通即可 |
-| 2 | 自实现 `BunSqliteCheckpointer` 对齐 langgraph 内部数据结构 | 中 | M2 实现时对照官方 `PSQLSaver`/`MemorySaver` 源码（同一套结构），用 round-trip 集成测试兜底 |
-| 3 | MCP SDK 在 bun 的进程间通道（stdio） | 低 | 用执行体 `bun run --eval` 起 MCP server 试连 |
+| 1 | `@langchain/*` provider 包在 bun 上的兼容性 | 中 | OpenAI 兼容（DeepSeek）已验证；anthropic / ollama 待实测 |
+| 2 | 自实现 `BunSqliteCheckpointer` 对齐 langgraph 内部数据结构 | 中 | 已实现，并用 round-trip 集成测试覆盖（`apps/core/test/checkpoint.test.ts`） |
+| 3 | MCP SDK 在 bun 的进程间通道（stdio） | 低 | 已验证：仓库自带 echo server 端到端通过（`apps/core/test/mcp.test.ts`） |
 | 4 | Tauri sidecar + `bun build --compile` 在 macOS 签名/公证 | 低 | 走 Tauri 官方 bundler 流程，机构分发前再做公证，本地调试不受影响 |
-| 5 | 文档解析（docx/xlsx/pdf）依赖纯 JS 库体积与稳定性 | 中 | 用 `bun:sqlite` 之外尽量挑零 native 依赖的库（如 `unpdf`/`docx`/`exceljs`），native 依赖项单独验证 |
+| 5 | 文档解析（docx/xlsx/pdf）依赖纯 JS 库体积与稳定性 | 中 | `doc_read` 已用 unpdf/mammoth/read-excel-file/jszip 全 JS 实现，测试覆盖 txt/docx/xlsx/pptx |
 
 ---
 

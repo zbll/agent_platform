@@ -14,7 +14,7 @@ packages/
   shared/    core 与前端共享的类型 / zod 协议 / 数据模型
 ```
 
-## 快速开始（骨架阶段）
+## 快速开始
 
 ```bash
 bun install        # 安装全部 workspace 依赖
@@ -22,7 +22,7 @@ bun test           # 运行测试（core 里的图/工具单测）
 bun run core       # 启动 core WS 服务（默认 127.0.0.1:8765，provider=mock 无需 key）
 bun run desktop    # 启动前端 dev server（http://localhost:5173）
 bun run shell      # 启动 Tauri 桌面壳（需 Rust + MSVC Build Tools；自动编译 sidecar）
-bun run shell:build # 打包当前平台桌面安装包
+bun run shell:build # 打包安装包（首次需能访问 GitHub 下载 WiX/NSIS）
 ```
 
 > 桌面壳生成随机 token，并让 sidecar 监听**临时端口**（`AGENT_PORT=0`），再把实际 WS 地址与 token
@@ -38,7 +38,7 @@ bun run shell:build # 打包当前平台桌面安装包
 | `AGENT_BASE_URL` | 无 | OpenAI 兼容端点等 baseURL |
 | `AGENT_DB_PATH` | `~/.agent-platform/agent.db` | 会话与 checkpoint 持久化路径 |
 | `AGENT_CONFIG_PATH` | `~/.agent-platform/config.toml` | 配置文件（设置页写入 provider/配置档等；API key 加密落盘 `api_key_enc`） |
-| `AGENT_HOST` / `AGENT_PORT` | `127.0.0.1` / `8765` | WS 服务监听地址 |
+| `AGENT_HOST` / `AGENT_PORT` | `127.0.0.1` / `8765` | WS 服务监听地址；`AGENT_PORT=0` 表示由系统分配（桌面壳使用） |
 | `AGENT_WS_TOKEN` | 无 | WS 握手 token；设置后要求客户端带同一 token（`?token=` 或 `x-agent-token` 头），由桌面壳注入。`/healthz` 始终公开 |
 
 > API key 不再从环境变量读取：在设置页对应配置档填入，以 AES-GCM 密文保存在 `config.toml`。
@@ -104,6 +104,9 @@ sidecar 由 `apps/desktop/script/prepare-sidecar.mjs` 编译并按 `<name>-<targ
 > 首次 `bun run shell:build` 会从 GitHub 下载 WiX/NSIS 打包工具；受限网络下可能失败。
 > 此时可用 `bunx tauri build --no-bundle` 产出 release exe，再把
 > `src-tauri/binaries/agent-core-<triple>[.exe]` 复制为 exe 同目录的 `agent-core[.exe]`，按便携版运行。
+>
+> 同类网络受限时：rustup 可改用 TUNA 等镜像；cargo 遇到 schannel TLS 握手失败可设
+> `CARGO_HTTP_CHECK_REVOKE=false`（或写入 `~/.cargo/config.toml` 的 `[http] check-revoke = false`）。
 
 ### 构建 sidecar（独立调试）
 
@@ -119,9 +122,9 @@ AGENT_CONFIG_PATH=/tmp/ap/config.toml AGENT_DB_PATH=/tmp/ap/agent.db \
 AGENT_WS_TOKEN=your-token ./apps/core/dist/agent-core
 ```
 
-前端开发期如需 token，设置 `VITE_AGENT_TOKEN`；桌面壳后续把同一 token 注入 WebView 的
-`window.__AGENT_WS_TOKEN__`。注意 MCP server 的 `command` 仍按 PATH 查找（如 `bun`），
-随壳分发时需改为随包携带的运行时或绝对路径。
+前端开发期如需 token，设置 `VITE_AGENT_TOKEN`；桌面壳会把同一 token 与 sidecar 地址分别注入
+`window.__AGENT_WS_TOKEN__` / `window.__AGENT_WS_URL__`。注意 MCP server 的 `command` 仍按 PATH
+查找（如 `bun`），随壳分发时需改为随包携带的运行时或绝对路径。
 
 ## 里程碑
 
