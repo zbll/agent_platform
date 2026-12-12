@@ -35,6 +35,7 @@ provider 默认由环境变量配置：`AGENT_MODEL_PROVIDER`（mock/openai-comp
   - 服务端 → 客户端事件：`token` / `state` / `tool` / `interrupt` / `done` / `error`
 - **工具**（`apps/core/src/tools/registry.ts`）：注册表 + 风险等级。**内置工具副作用注册**需显式 `import "../tools/registerBuiltins"`（在 graph.ts 顶部；测试里也要 import，否则 listTools 为空）。已内置：`web_fetch`、`write_memo`、`file_list`、`file_read`、`doc_read`（pdf/docx/xlsx/pptx 本地解析）、`ask_user`（澄清，`ask` 节点接管，`run` 不会被调用）；MCP 远端工具经 `mcp/manager.ts`（stdio，`[mcp.servers]` 配置，设置页可增删改、保存即重连）拉平注册，命名 `服务名_工具名`。沙箱（`tools/sandbox.ts`）：工作区路径白名单、SSRF 地址黑名单。
 - **持久化**：`apps/core/src/store/checkpointer.ts`（bun:sqlite 自实现 langgraph checkpointer）+ `sessions.ts`（会话索引）/ `db.ts`（打开数据库，支持 `:memory:`）。
+- **前端**（`apps/desktop/src`）：设置页左右分栏（模型 / MCP），模型面板管理多套 provider 配置档并「设为生效」；模型名不在设置里，改在聊天输入框右下角从当前档 Base URL 拉取选择；设置相关组件拆在 `components/settings/`。mock 仅后端离线测试用，设置页不再提供。
 
 ## 关键技术约束（踩过的坑，务必备照执行）
 

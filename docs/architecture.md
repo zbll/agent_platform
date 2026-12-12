@@ -307,6 +307,7 @@ agent_platform/
 │   │   │   ├── agent/         # 图定义、supervisor、React 子图、审批节点
 │   │   │   ├── tools/         # 工具实现 + 权限策略 + 沙箱
 │   │   │   ├── providers/     # Provider 工厂与适配
+│   │   │   ├── security/      # API Key 加密（AES-GCM，本地主密钥）
 │   │   │   ├── mcp/           # MCP 客户端
 │   │   │   ├── store/         # BunSqliteCheckpointer + 会话索引
 │   │   │   └── server/        # WS 服务、协议、事件推送
@@ -314,7 +315,7 @@ agent_platform/
 │   │   └── package.json
 │   └── desktop/               # Tauri 壳
 │       ├── src-tauri/         # Rust：窗口、sidecar 启停、系统能力
-│       └── src/               # React + Vite 前端
+│       └── src/               # React + Vite 前端（设置页拆在 components/settings/）
 ├── packages/
 │   └── shared/                # 共享 TS 类型 + Zod 协议 schema（core 与 desktop 共用）
 └── package.json               # workspace 根（pnpm workspaces 或 bun workspaces）
@@ -343,7 +344,7 @@ agent_platform/
 | **M1 核心 loop（纯 bun，无 UI）** | Provider 抽象 + chat 节点 + react 子图 + 1 个工具（`web_fetch`）+ MemorySaver + 本地 WS 服务与协议 | 命令行 `bun run core` 起服务；用 curl/ws 客户端发消息，能看到 token 流与工具调用；`interrupt` 后可 resume |
 | **M2 可用的 agent** | 真实 provider 接入（`@langchain/openai`/`anthropic`/`ollama`，OpenAI 兼容已用 DeepSeek 验证）；`BunSqliteCheckpointer`（bun:sqlite）+ 会话索引；跨实例/重启恢复测试；配置 TOML 化 + MCP v1（stdio） | 多会话持久化可恢复；审批流程完整；核心单测+图集成测试过 |
 | **M3 桌面壳 + UI** | Tauri 工程搭建；前端会话列表/聊天/工具卡片/审批抽屉；sidecar 打包链路 | 双击 .app 能完成一轮"搜索→汇总→写文件"全流程 |
-| **M4 生态扩展** | AskUser/澄清；会话级免审批；MCP http/sse 与 `.mcp.json` 沿用 | 澄清流程可用；`.mcp.json` 生效 |
+| **M4 生态扩展** | 多套 provider 配置档 + 模型在聊天右下角选择；MCP 服务启用/停用；AskUser/澄清；会话级免审批（均已实现）；MCP http/sse 与 `.mcp.json` 沿用（待做） | 多档切换 / 模型选择 / 启停可用；`.mcp.json` 待做 |
 | **M5 发布** | 打包、签名（必要时公证）、更新通道、首次引导（配 key/工作区） | 干净机器可安装即用 |
 
 ---

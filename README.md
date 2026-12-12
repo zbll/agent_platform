@@ -65,7 +65,7 @@ command = "bun"
 args = ["run", "--cwd", "apps/core", "script/mcp-echo.mjs"]
 ```
 
-`mcp.list` 可查各 server 连接状态；也可以直接在**设置页**「MCP 服务」区块增删/编辑并「保存 MCP 并重连」（写入同一 `config.toml`）。`.mcp.json` 沿用与 http/sse 传输为后续版本。
+`mcp.list` 可查各 server 连接状态；也可以直接在**设置页**「MCP 服务」区块增删/编辑、启用/停用并「保存 MCP 并重连」（写入同一 `config.toml`）。`.mcp.json` 沿用与 http/sse 传输为后续版本。
 
 ### 冒烟脚本
 
@@ -85,9 +85,11 @@ bun script/deepseek-smoke.ts
 - [x] M1 WebSocket JSON-RPC 服务：会话 / 发起 / 审批恢复
 - [x] M2 真实 provider 接入（OpenAI 兼容已用 DeepSeek 验证；anthropic / ollama 已实现待验）
 - [x] M2 bun:sqlite 持久化 checkpointer + 会话索引（跨重启可恢复）
-- [x] M2 配置文件化（config.toml：provider/模型可经前端设置页保存并即时生效，key 不入盘）
-- [x] M2 MCP 集成 v1（stdio：`[mcp.servers]` 配置 + 设置页增删改，远端工具拉平进注册表；http/sse 后续）
+- [x] M2 配置文件化（config.toml：provider 可经前端设置页保存并即时生效；API key 加密落盘 `api_key_enc`）
+- [x] M2 MCP 集成 v1（stdio：`[mcp.servers]` 配置 + 设置页增删改与启用/停用，远端工具拉平进注册表；http/sse 后续）
 - [x] M3 前端 UI 骨架（会话 / 聊天流 / 工具卡片 / 审批抽屉 / 设置页）
 - [x] M4 澄清（`ask_user`，独立 ask 节点 interrupt）+ 会话级免审批（按工具名）
+- [x] M4 多套 provider 配置档（列表切换）+ 模型名在聊天输入框右下角从 Base URL 动态拉取选择
+- [x] M4 MCP 服务启用/停用
 - [ ] M3 剩余：Tauri 桌面壳 + sidecar 打包链路
 - [ ] M4 剩余：MCP http/sse 与 `.mcp.json` 沿用
