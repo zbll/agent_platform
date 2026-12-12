@@ -36,6 +36,8 @@ export default function App() {
         getConfig={agent.getProviderConfig}
         saveConfig={agent.saveProviderConfig}
         checkConfig={agent.checkProviderConfig}
+        getMcp={agent.getMcpServers}
+        saveMcp={agent.saveMcpServers}
       />
     </div>
   );

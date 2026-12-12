@@ -2,6 +2,8 @@ import { useCallback, useEffect, useReducer, useRef } from "react";
 import type {
   ApprovalDecision,
   ChatItem,
+  McpServerConfig,
+  McpServerInfo,
   PendingAction,
   ProviderConfig,
   ServerEvent,
@@ -330,6 +332,21 @@ export function useAgent() {
     return client.configCheck();
   }, []);
 
+  const getMcpServers = useCallback(async (): Promise<McpServerInfo[]> => {
+    const client = clientRef.current;
+    if (!client) throw new Error("未连接 core");
+    return client.mcpList();
+  }, []);
+
+  const saveMcpServers = useCallback(
+    async (servers: Record<string, McpServerConfig>): Promise<McpServerInfo[]> => {
+      const client = clientRef.current;
+      if (!client) throw new Error("未连接 core");
+      return client.mcpSet(servers);
+    },
+    [],
+  );
+
   return {
     ...state,
     send,
@@ -340,5 +357,7 @@ export function useAgent() {
     getProviderConfig,
     saveProviderConfig,
     checkProviderConfig,
+    getMcpServers,
+    saveMcpServers,
   };
 }

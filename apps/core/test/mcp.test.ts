@@ -1,7 +1,11 @@
 import { describe, expect, it } from "bun:test";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { McpManager } from "../src/mcp/manager";
 import { getTool, listTools } from "../src/tools/registry";
+import { AgentRuntime } from "../src/server/runtime";
+import { loadConfig } from "../src/config";
 // 副作用导入：注册内置工具（保证注册表基态一致）
 import "../src/tools/registerBuiltins";
 
@@ -43,6 +47,30 @@ describe("MCP 集成（stdio）", () => {
       expect(statuses[0]!.error).toBeDefined();
     } finally {
       m.close();
+    }
+  });
+
+  it("runtime.applyMcpConfig 连接与移除 echo 并持久化配置", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "ap-mcp-"));
+    const cfgPath = join(dir, "config.toml");
+    try {
+      const rt = new AgentRuntime({ ...loadConfig(), provider: "mock" }, { dbPath: ":memory:", mcp: {} });
+      try {
+        const st = await rt.applyMcpConfig(
+          { echo: { type: "stdio", command: "bun", args: [ECHO_SCRIPT] } },
+          { configPath: cfgPath },
+        );
+        expect(st[0]).toMatchObject({ name: "echo", status: "connected" });
+        expect(getTool("echo_echo")).toBeDefined();
+
+        await rt.applyMcpConfig({}, { configPath: cfgPath });
+        expect(getTool("echo_echo")).toBeUndefined();
+        expect(rt.mcpList()).toEqual([]);
+      } finally {
+        rt.close();
+      }
+    } finally {
+      await rm(dir, { recursive: true, force: true });
     }
   });
 });

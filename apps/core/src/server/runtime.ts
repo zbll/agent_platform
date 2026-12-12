@@ -14,7 +14,7 @@ import type {
 
 import { buildGraph, TOKEN_SINK_KEY, TOOL_SINK_KEY } from "../agent/graph";
 import { createChatModel, hasProviderCredentials } from "../providers/factory";
-import { loadConfig, writeConfigFile, type AppConfig, type PersistedMcp } from "../config";
+import { loadConfig, writeConfigFile, type AppConfig, type PersistedMcp, type PersistedMcpServer } from "../config";
 import { McpManager, type McpServerStatus } from "../mcp/manager";
 import { listToolInfo } from "../tools/registry";
 import { BunSqliteCheckpointer } from "../store/checkpointer";
@@ -94,6 +94,8 @@ export class AgentRuntime {
   private readonly running = new Map<string, AbortController>();
   /** MCP 客户端管理器（v1：stdio 拉平远端工具进注册表）。 */
   private readonly mcp = new McpManager();
+  /** 当前生效的 MCP server 配置（持久化 / 设置页回填用）。 */
+  private mcpCfg: PersistedMcp = {};
 
   constructor(
     private cfg: AppConfig,
@@ -101,6 +103,7 @@ export class AgentRuntime {
   ) {
     this.db = openDatabase(opts?.dbPath ?? cfg.dbPath);
     this.sessions = new SessionStore(this.db);
+    this.mcpCfg = opts?.mcp ?? {};
     this.rebuildGraph();
     // MCP 工具注册后需要重建图才会绑定给模型；失败不影响服务启动。
     const servers = opts?.mcp?.servers;
@@ -345,8 +348,27 @@ export class AgentRuntime {
     createChatModel(cfg); // 非法 provider 在此抛错，不会落盘
     this.cfg = cfg;
     this.rebuildGraph();
-    writeConfigFile(cfg, opts?.configPath);
+    writeConfigFile(cfg, opts?.configPath, this.mcpCfg);
     return this.configInfo();
+  }
+
+  /**
+   * 应用新的 MCP server 配置：断开旧连接 → 连接新 server → 注册工具并重建图 →
+   * 持久化到 config.toml 的 `[mcp]` 段。有任务运行中时拒绝。
+   */
+  async applyMcpConfig(
+    servers: Record<string, PersistedMcpServer>,
+    opts?: { configPath?: string },
+  ): Promise<McpServerStatus[]> {
+    if (this.running.size > 0) {
+      throw new Error("有任务正在运行，请完成或取消后再调整 MCP 服务");
+    }
+    this.mcpCfg = { servers };
+    this.mcp.close();
+    const statuses = await this.mcp.connectAll(servers);
+    this.rebuildGraph(); // 工具无论增减都重建，保证绑定与注册表一致
+    writeConfigFile(this.cfg, opts?.configPath, this.mcpCfg);
+    return statuses;
   }
 
   /** 已注册工具的对外元信息（`tools.list` 的数据源）。 */

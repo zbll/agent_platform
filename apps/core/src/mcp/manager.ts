@@ -15,12 +15,13 @@ import type { PersistedMcpServer } from "../config";
  * - 每个 server 独立连接，单个失败不影响其余。
  */
 
-/** 服务的对外状态（`mcp.list` 的 data）。 */
+/** 服务的对外状态（`mcp.list` 的 data；`config` 供设置页回填）。 */
 export interface McpServerStatus {
   name: string;
   status: "connected" | "error";
   tools: number;
   error?: string;
+  config?: PersistedMcpServer;
 }
 
 export class McpManager {
@@ -29,19 +30,23 @@ export class McpManager {
   private readonly ownership = new Map<string, string>();
   /** 最近一次 connectAll 的状态（含失败细节）。 */
   private readonly lastStatus = new Map<string, McpServerStatus>();
+  /** 各 server 的原始配置（供设置页回填）。 */
+  private readonly configs = new Map<string, PersistedMcpServer>();
 
   /** 逐个连接配置里的 server，返回各 server 状态（单个失败不中断整体）。 */
   async connectAll(servers: Record<string, PersistedMcpServer>): Promise<McpServerStatus[]> {
     const statuses: McpServerStatus[] = [];
     for (const [name, cfg] of Object.entries(servers)) {
+      this.configs.set(name, cfg);
       try {
         await this.connect(name, cfg);
-        statuses.push({ name, status: "connected", tools: this.toolCount(name) });
+        statuses.push({ name, status: "connected", tools: this.toolCount(name), config: cfg });
       } catch (err) {
         statuses.push({
           name,
           status: "error",
           tools: 0,
+          config: cfg,
           error: err instanceof Error ? err.message : String(err),
         });
       }
@@ -50,11 +55,11 @@ export class McpManager {
     return statuses;
   }
 
-  /** 各 server 当前状态（含启动失败的服务及其错误）。 */
+  /** 各 server 当前状态（含启动失败的服务及其错误、配置）。 */
   statuses(): McpServerStatus[] {
     const map = new Map(this.lastStatus);
     for (const name of this.clients.keys()) {
-      map.set(name, { name, status: "connected", tools: this.toolCount(name) });
+      map.set(name, { name, status: "connected", tools: this.toolCount(name), config: this.configs.get(name) });
     }
     return [...map.values()];
   }
@@ -77,6 +82,7 @@ export class McpManager {
     }
     this.clients.clear();
     this.lastStatus.clear();
+    this.configs.clear();
   }
 
   private toolCount(server: string): number {

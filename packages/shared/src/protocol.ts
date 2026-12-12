@@ -83,6 +83,21 @@ export const zRequest = z.discriminatedUnion("method", [
   }),
   z.object({
     id: zId,
+    method: z.literal("mcp.set"),
+    params: z.object({
+      servers: z.record(
+        z.string(),
+        z.object({
+          type: z.literal("stdio").optional(),
+          command: z.string(),
+          args: z.array(z.string()).optional(),
+          env: z.record(z.string(), z.string()).optional(),
+        }),
+      ),
+    }),
+  }),
+  z.object({
+    id: zId,
     method: z.literal("config.get"),
     params: z.object({}).optional(),
   }),

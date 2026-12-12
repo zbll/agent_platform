@@ -141,6 +141,20 @@ async function handleMessage(
       respond(ws, { id: req.id, ok: true, result: runtime.mcpList() });
       break;
 
+    case "mcp.set": {
+      try {
+        const statuses = await runtime.applyMcpConfig(req.params.servers);
+        respond(ws, { id: req.id, ok: true, result: statuses });
+      } catch (err) {
+        respond(ws, {
+          id: req.id,
+          ok: false,
+          error: err instanceof Error ? err.message : String(err),
+        });
+      }
+      break;
+    }
+
     case "config.get":
       respond(ws, { id: req.id, ok: true, result: runtime.configInfo() });
       break;

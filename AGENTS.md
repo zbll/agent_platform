@@ -32,7 +32,7 @@ provider 默认由环境变量配置（无配置文件）：`AGENT_MODEL_PROVIDE
 - **服务**（`apps/core/src/server/server.ts`）：Bun WebSocket，JSON-RPC 协议（`packages/shared/src/protocol.ts`，zod 校验）：
   - 客户端 → 服务端：`session.create/list/get`、`tools.list`、`run.invoke`、`run.resume`、`run.cancel`、`config.get`、`config.set`、`config.check`、`mcp.list`
   - 服务端 → 客户端事件：`token` / `state` / `tool` / `interrupt` / `done` / `error`
-- **工具**（`apps/core/src/tools/registry.ts`）：注册表 + 风险等级。**内置工具副作用注册**需显式 `import "../tools/registerBuiltins"`（在 graph.ts 顶部；测试里也要 import，否则 listTools 为空）。已内置：`web_fetch`、`write_memo`、`file_list`、`file_read`、`doc_read`（pdf/docx/xlsx/pptx 本地解析）；MCP 远端工具经 `mcp/manager.ts`（stdio，`[mcp.servers]` 配置）拉平注册，命名 `服务名_工具名`。沙箱（`tools/sandbox.ts`）：工作区路径白名单、SSRF 地址黑名单。
+- **工具**（`apps/core/src/tools/registry.ts`）：注册表 + 风险等级。**内置工具副作用注册**需显式 `import "../tools/registerBuiltins"`（在 graph.ts 顶部；测试里也要 import，否则 listTools 为空）。已内置：`web_fetch`、`write_memo`、`file_list`、`file_read`、`doc_read`（pdf/docx/xlsx/pptx 本地解析）；MCP 远端工具经 `mcp/manager.ts`（stdio，`[mcp.servers]` 配置，设置页可增删改、保存即重连）拉平注册，命名 `服务名_工具名`。沙箱（`tools/sandbox.ts`）：工作区路径白名单、SSRF 地址黑名单。
 - **持久化**：`apps/core/src/store/checkpointer.ts`（bun:sqlite 自实现 langgraph checkpointer）+ `sessions.ts`（会话索引）/ `db.ts`（打开数据库，支持 `:memory:`）。
 
 ## 关键技术约束（踩过的坑，务必备照执行）

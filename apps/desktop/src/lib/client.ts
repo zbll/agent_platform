@@ -1,4 +1,11 @@
-import type { ApprovalDecision, ProviderConfig, ServerEvent, SessionMeta } from "@agent-platform/shared";
+import type {
+  ApprovalDecision,
+  McpServerConfig,
+  McpServerInfo,
+  ProviderConfig,
+  ServerEvent,
+  SessionMeta,
+} from "@agent-platform/shared";
 
 /**
  * WS 协议客户端：core 的 JSON-RPC 请求/响应 + 事件流，封装成 Promise API。
@@ -34,6 +41,8 @@ export interface AgentClientOptions {
 }
 
 export class AgentClient {
+  /** 单条请求的超时（毫秒）：旧版 core 未实现的方法不会回包，避免 UI 永久挂起。 */
+  private static readonly REQUEST_TIMEOUT_MS = 10_000;
   private ws: WebSocket | null = null;
   private manuallyClosed = false;
   private seq = 0;
@@ -43,7 +52,9 @@ export class AgentClient {
   private readonly pending = new Map<number, { resolve: (r: unknown) => void; reject: (e: Error) => void }>();
 
   constructor(opts: AgentClientOptions = {}) {
-    this.url = opts.url ?? "ws://127.0.0.1:8765";
+    // 默认连本机 core；开发/多实例可用 VITE_AGENT_URL 覆盖。
+    const envUrl = (import.meta.env?.VITE_AGENT_URL as string | undefined)?.trim();
+    this.url = opts.url ?? envUrl ?? "ws://127.0.0.1:8765";
     this.onEvent = opts.onEvent;
   }
 
@@ -135,18 +146,35 @@ export class AgentClient {
     return this.request("config.check") as Promise<{ ok: boolean; message: string }>;
   }
 
-  /** 列出已配置的 MCP server 及其连接状态。 */
-  mcpList(): Promise<{ name: string; status: string; tools: number; error?: string }[]> {
-    return this.request("mcp.list") as Promise<{ name: string; status: string; tools: number; error?: string }[]>;
+  /** 列出已配置的 MCP server 及连接状态、配置。 */
+  mcpList(): Promise<McpServerInfo[]> {
+    return this.request("mcp.list") as Promise<McpServerInfo[]>;
+  }
+
+  /** 应用新的 MCP server 配置（保存 `[mcp]` 段 + 断开重连）。 */
+  mcpSet(servers: Record<string, McpServerConfig>): Promise<McpServerInfo[]> {
+    return this.request("mcp.set", { servers }) as Promise<McpServerInfo[]>;
   }
 
   /* ---------------- 内部实现 ---------------- */
 
-  /** 发一条带 id 的请求，按 id 匹配响应。 */
+  /** 发一条带 id 的请求，按 id 匹配响应；超时则 reject（防止旧 core 未回包时挂死）。 */
   private request(method: string, params?: Record<string, unknown>): Promise<unknown> {
     return new Promise((resolve, reject) => {
       const id = ++this.seq;
-      this.pending.set(id, { resolve, reject });
+      const timer = setTimeout(() => {
+        if (this.pending.delete(id)) reject(new Error(`请求超时: ${method}`));
+      }, AgentClient.REQUEST_TIMEOUT_MS);
+      this.pending.set(id, {
+        resolve: (r) => {
+          clearTimeout(timer);
+          resolve(r);
+        },
+        reject: (e) => {
+          clearTimeout(timer);
+          reject(e);
+        },
+      });
       this.ws?.send(JSON.stringify({ id, method, params }));
     });
   }

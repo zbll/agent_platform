@@ -190,3 +190,20 @@ export interface ProviderConfig {
   /** 该环境变量当前是否已设置（供"检查凭据"用）。 */
   keySet: boolean;
 }
+
+/** MCP server 配置（设置页新增/编辑用；v1 仅 stdio）。 */
+export interface McpServerConfig {
+  type?: "stdio";
+  command: string;
+  args?: string[];
+  env?: Record<string, string>;
+}
+
+/** MCP server 连接状态（`mcp.list` / `mcp.set` 返回；`config` 用于设置页回填）。 */
+export interface McpServerInfo {
+  name: string;
+  status: "connected" | "error";
+  tools: number;
+  error?: string;
+  config?: McpServerConfig;
+}

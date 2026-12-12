@@ -62,7 +62,7 @@ command = "bun"
 args = ["run", "--cwd", "apps/core", "script/mcp-echo.mjs"]
 ```
 
-`mcp.list` 可查各 server 连接状态；`.mcp.json` 沿用与 UI 管理为后续版本。
+`mcp.list` 可查各 server 连接状态；也可以直接在**设置页**「MCP 服务」区块增删/编辑并「保存 MCP 并重连」（写入同一 `config.toml`）。`.mcp.json` 沿用与 http/sse 传输为后续版本。
 
 ### 冒烟脚本
 
@@ -83,6 +83,6 @@ bun script/deepseek-smoke.ts
 - [x] M2 真实 provider 接入（OpenAI 兼容已用 DeepSeek 验证；anthropic / ollama 已实现待验）
 - [x] M2 bun:sqlite 持久化 checkpointer + 会话索引（跨重启可恢复）
 - [x] M2 配置文件化（config.toml：provider/模型可经前端设置页保存并即时生效，key 不入盘）
-- [x] M2 MCP 集成 v1（stdio：`[mcp.servers]` 配置，远端工具拉平进注册表；UI 管理与 http/sse 后续）
+- [x] M2 MCP 集成 v1（stdio：`[mcp.servers]` 配置 + 设置页增删改，远端工具拉平进注册表；http/sse 后续）
 - [x] M3 前端 UI 骨架（会话 / 聊天流 / 工具卡片 / 审批抽屉 / 设置页）
 - [ ] M3 剩余：Tauri 桌面壳 + sidecar 打包链路

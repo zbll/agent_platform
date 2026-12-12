@@ -43,6 +43,22 @@ describe("配置文件", () => {
     }
   });
 
+  it("writeConfigFile 带 [mcp.servers] 往返", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "ap-cfg-"));
+    const p = join(dir, "config.toml");
+    try {
+      writeConfigFile(
+        { provider: "mock", model: "m" },
+        p,
+        { servers: { echo: { type: "stdio", command: "bun", args: ["a.mjs"] } } },
+      );
+      const m = readConfigFile(p);
+      expect(m.mcp?.servers?.echo?.command).toBe("bun");
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
   it("文件覆盖默认值，env 仍最高优先", () => {
     const file = { model: { provider: "anthropic", model: "claude-x", api_key_env: "AK" } };
     const cfg = loadConfig({}, file);

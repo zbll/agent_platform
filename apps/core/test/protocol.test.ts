@@ -39,6 +39,21 @@ describe("WS 协议校验", () => {
     expect(zRequest.safeParse({ id: 8, method: "mcp.list", params: {} }).success).toBe(true);
   });
 
+  it("mcp.set 合法 / 缺 command 被拒", () => {
+    const ok = zRequest.safeParse({
+      id: 9,
+      method: "mcp.set",
+      params: { servers: { echo: { type: "stdio", command: "bun", args: ["script/mcp-echo.mjs"] } } },
+    });
+    expect(ok.success).toBe(true);
+    const bad = zRequest.safeParse({
+      id: 10,
+      method: "mcp.set",
+      params: { servers: { echo: { args: [] } } },
+    });
+    expect(bad.success).toBe(false);
+  });
+
   it("config.set 合法可含 key，缺 provider 被拒", () => {
     const ok = zRequest.safeParse({
       id: 5,

@@ -100,16 +100,22 @@ export function readConfigFile(path: string = DEFAULT_CONFIG_PATH): PersistedCon
 }
 
 /**
- * 把 provider/model/baseUrl/apiKeyEnvName 写入配置文件（`[model]` 段）。
+ * 把 provider/model/baseUrl/apiKeyEnvName 与（可选的）[mcp.servers] 写入配置文件。
  * **绝不写入 apiKey**。目录不存在时自动创建。
  */
-export function writeConfigFile(cfg: Pick<AppConfig, "provider" | "model" | "baseUrl" | "apiKeyEnvName">, path: string = DEFAULT_CONFIG_PATH): void {
+export function writeConfigFile(
+  cfg: Pick<AppConfig, "provider" | "model" | "baseUrl" | "apiKeyEnvName">,
+  path: string = DEFAULT_CONFIG_PATH,
+  mcp?: PersistedMcp,
+): void {
   const resolved = resolveHome(path);
   mkdirSync(dirname(resolved), { recursive: true });
   const model: PersistedModel = { provider: cfg.provider, model: cfg.model };
   if (cfg.baseUrl) model.base_url = cfg.baseUrl;
   if (cfg.apiKeyEnvName && cfg.apiKeyEnvName !== "AGENT_API_KEY") model.api_key_env = cfg.apiKeyEnvName;
-  writeFileSync(resolved, stringifyToml({ model }), "utf8");
+  const doc: PersistedConfig = { model };
+  if (mcp && Object.keys(mcp.servers ?? {}).length > 0) doc.mcp = mcp;
+  writeFileSync(resolved, stringifyToml(doc), "utf8");
 }
 
 /**
