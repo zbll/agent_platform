@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import {
   ChevronDown,
@@ -85,9 +85,20 @@ export function Sidebar({
   const [open, setOpen] = useState(false);
   const [workspace, setWorkspace] = useState("");
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
-  const [renameTarget, setRenameTarget] = useState<SessionMeta | null>(null);
-  const [renameTitle, setRenameTitle] = useState("");
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editTitle, setEditTitle] = useState("");
   const [deleteTarget, setDeleteTarget] = useState<SessionMeta | null>(null);
+  // 内联重命名：Esc 时置位跳过本次失焦保存。
+  const skipSaveRef = useRef(false);
+  const editInputRef = useRef<HTMLInputElement | null>(null);
+
+  // 进入编辑后聚焦并全选标题（autoFocus+onFocus.select 在受控输入上不可靠）。
+  useEffect(() => {
+    if (editingId) {
+      editInputRef.current?.focus();
+      editInputRef.current?.select();
+    }
+  }, [editingId]);
 
   const pinned = useMemo(() => sessions.filter((s) => s.pinned), [sessions]);
   const groups = useMemo(() => groupByWorkspace(sessions.filter((s) => !s.pinned)), [sessions]);
@@ -101,16 +112,20 @@ export function Sidebar({
     setOpen(false);
   };
 
-  const openRename = (s: SessionMeta) => {
-    setRenameTarget(s);
-    setRenameTitle(s.title);
+  const startRename = (s: SessionMeta) => {
+    skipSaveRef.current = false;
+    setEditingId(s.id);
+    setEditTitle(s.title);
   };
-  const confirmRename = () => {
-    if (!renameTarget) return;
-    const t = renameTitle.trim();
-    if (!t) return;
-    onRename(renameTarget.id, t);
-    setRenameTarget(null);
+  /** 失焦保存：标题非空且有变化才提交；Esc 触发时跳过。 */
+  const commitEdit = () => {
+    const id = editingId;
+    const skip = skipSaveRef.current;
+    skipSaveRef.current = false;
+    setEditingId(null);
+    if (skip || !id) return;
+    const t = editTitle.trim();
+    if (t && t !== sessions.find((x) => x.id === id)?.title) onRename(id, t);
   };
   const confirmDelete = () => {
     if (!deleteTarget) return;
@@ -118,55 +133,83 @@ export function Sidebar({
     setDeleteTarget(null);
   };
 
-  const renderRow = (s: SessionMeta) => (
-    <div
-      key={s.id}
-      className={cn("group flex items-center rounded-md hover:bg-accent", activeId === s.id && "bg-accent")}
-    >
-      <button
-        onClick={() => onSwitch(s.id)}
-        className="min-w-0 flex-1 px-2 py-1.5 text-left text-sm"
-        title={s.title}
-      >
-        <span className="flex items-center gap-2">
+  const renderRow = (s: SessionMeta) => {
+    // 内联重命名：本行标题换成输入框，聚焦时全选，失焦即保存。
+    if (editingId === s.id) {
+      return (
+        <div key={s.id} className="flex items-center gap-2 rounded-md bg-accent px-2 py-1.5">
           <MessageSquare className="size-3.5 shrink-0 text-muted-foreground" />
-          <span className="truncate">{s.title}</span>
-        </span>
-        <span className="block truncate pl-6 text-[11px] text-muted-foreground">
-          {s.workspace ? s.workspace : fmtTime(s.lastActiveAt)}
-        </span>
-      </button>
-      <div className="shrink-0 pr-1 opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100">
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <button
-              type="button"
-              aria-label="更多操作"
-              onClick={(e) => e.stopPropagation()}
-              className="rounded p-1 text-muted-foreground hover:bg-background/60 hover:text-foreground"
-            >
-              <MoreHorizontal className="size-3.5" />
-            </button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="end" className="w-36">
-            <DropdownMenuItem onSelect={() => onPin(s.id, !s.pinned)}>
-              {s.pinned ? <PinOff /> : <Pin />}
-              {s.pinned ? "取消置顶" : "置顶"}
-            </DropdownMenuItem>
-            <DropdownMenuItem onSelect={() => openRename(s)}>
-              <Pencil />
-              重命名
-            </DropdownMenuItem>
-            <DropdownMenuSeparator />
-            <DropdownMenuItem variant="destructive" onSelect={() => setDeleteTarget(s)}>
-              <Trash2 />
-              删除
-            </DropdownMenuItem>
-          </DropdownMenuContent>
-        </DropdownMenu>
+          <input
+            ref={editInputRef}
+            value={editTitle}
+            onChange={(e) => setEditTitle(e.target.value)}
+            onBlur={commitEdit}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") {
+                e.preventDefault();
+                commitEdit();
+              } else if (e.key === "Escape") {
+                e.preventDefault();
+                skipSaveRef.current = true;
+                setEditingId(null);
+              }
+            }}
+            className="min-w-0 flex-1 rounded border bg-background px-1 py-0.5 text-sm outline-none focus:ring-1 focus:ring-ring"
+          />
+        </div>
+      );
+    }
+
+    return (
+      <div
+        key={s.id}
+        className={cn("group flex items-center rounded-md hover:bg-accent", activeId === s.id && "bg-accent")}
+      >
+        <button
+          onClick={() => onSwitch(s.id)}
+          className="min-w-0 flex-1 px-2 py-1.5 text-left text-sm"
+          title={s.title}
+        >
+          <span className="flex items-center gap-2">
+            <MessageSquare className="size-3.5 shrink-0 text-muted-foreground" />
+            <span className="truncate">{s.title}</span>
+          </span>
+          <span className="block truncate pl-6 text-[11px] text-muted-foreground">
+            {s.workspace ? s.workspace : fmtTime(s.lastActiveAt)}
+          </span>
+        </button>
+        <div className="shrink-0 pr-1 opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100">
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <button
+                type="button"
+                aria-label="更多操作"
+                onClick={(e) => e.stopPropagation()}
+                className="rounded p-1 text-muted-foreground hover:bg-background/60 hover:text-foreground"
+              >
+                <MoreHorizontal className="size-3.5" />
+              </button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="w-36">
+              <DropdownMenuItem onSelect={() => onPin(s.id, !s.pinned)}>
+                {s.pinned ? <PinOff /> : <Pin />}
+                {s.pinned ? "取消置顶" : "置顶"}
+              </DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => startRename(s)}>
+                <Pencil />
+                重命名
+              </DropdownMenuItem>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem variant="destructive" onSelect={() => setDeleteTarget(s)}>
+                <Trash2 />
+                删除
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </div>
       </div>
-    </div>
-  );
+    );
+  };
 
   return (
     <aside className="flex w-64 shrink-0 flex-col border-r bg-sidebar text-sidebar-foreground">
@@ -247,32 +290,6 @@ export function Sidebar({
               取消
             </Button>
             <Button onClick={confirmNew}>创建</Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-
-      <Dialog open={!!renameTarget} onOpenChange={(o) => !o && setRenameTarget(null)}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>重命名会话</DialogTitle>
-            <DialogDescription>给这个会话起一个便于识别的标题。</DialogDescription>
-          </DialogHeader>
-          <Input
-            autoFocus
-            value={renameTitle}
-            onChange={(e) => setRenameTitle(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter") confirmRename();
-            }}
-            placeholder="会话标题"
-          />
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setRenameTarget(null)}>
-              取消
-            </Button>
-            <Button onClick={confirmRename} disabled={!renameTitle.trim()}>
-              保存
-            </Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
