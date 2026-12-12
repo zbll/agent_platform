@@ -43,7 +43,7 @@ interface AgentState {
 type Action =
   | { type: "conn"; conn: ConnectionState }
   | { type: "sessions"; sessions: SessionMeta[] }
-  | { type: "active"; activeId: string; messages: UiMessage[]; tools: [] }
+  | { type: "active"; activeId: string | null; messages: UiMessage[]; tools: [] }
   | { type: "messages"; messages: UiMessage[] }
   | { type: "user"; message: UiMessage }
   | { type: "token"; text: string }
@@ -315,6 +315,49 @@ export function useAgent() {
     [state.activeId],
   );
 
+  /** 重命名会话（标题去空白后非空才生效）。 */
+  const renameSession = useCallback(async (id: string, title: string) => {
+    const client = clientRef.current;
+    const t = title.trim();
+    if (!client || !t) return;
+    try {
+      await client.updateSession(id, { title: t });
+      dispatch({ type: "sessions", sessions: await client.listSessions() });
+    } catch (err) {
+      dispatch({ type: "error", error: err instanceof Error ? err.message : String(err) });
+    }
+  }, []);
+
+  /** 置顶 / 取消置顶。 */
+  const pinSession = useCallback(async (id: string, pinned: boolean) => {
+    const client = clientRef.current;
+    if (!client) return;
+    try {
+      await client.updateSession(id, { pinned });
+      dispatch({ type: "sessions", sessions: await client.listSessions() });
+    } catch (err) {
+      dispatch({ type: "error", error: err instanceof Error ? err.message : String(err) });
+    }
+  }, []);
+
+  /** 删除会话；若删的是当前会话则清空聊天区。 */
+  const deleteSession = useCallback(
+    async (id: string) => {
+      const client = clientRef.current;
+      if (!client) return;
+      try {
+        await client.deleteSession(id);
+        if (state.activeId === id) {
+          dispatch({ type: "active", activeId: null, messages: [], tools: [] });
+        }
+        dispatch({ type: "sessions", sessions: await client.listSessions() });
+      } catch (err) {
+        dispatch({ type: "error", error: err instanceof Error ? err.message : String(err) });
+      }
+    },
+    [state.activeId],
+  );
+
   /* ---------------- 配置（设置页用） ---------------- */
 
   const getProviderConfig = useCallback(async (): Promise<ProviderConfig> => {
@@ -367,6 +410,9 @@ export function useAgent() {
     cancelRun,
     createSession,
     switchSession,
+    renameSession,
+    pinSession,
+    deleteSession,
     getProviderConfig,
     saveProviderConfig,
     checkProviderConfig,

@@ -153,9 +153,34 @@ export class AgentRuntime {
     return meta;
   }
 
-  /** 列出全部会话元数据（按最近活跃倒序，喂给左侧列表）。 */
+  /** 列出全部会话元数据（置顶优先，再按最近活跃倒序，喂给左侧列表）。 */
   listSessions(): SessionMeta[] {
     return this.sessions.list();
+  }
+
+  /**
+   * 更新会话元数据（重命名 / 置顶），返回更新后的元数据。
+   * @throws 会话不存在时抛错（由上层转为错误响应）。
+   */
+  updateSession(sessionId: string, patch: { title?: string; pinned?: boolean }): SessionMeta {
+    this.mustGet(sessionId);
+    const meta = this.sessions.update(sessionId, patch);
+    if (!meta) throw new Error(`会话不存在: ${sessionId}`);
+    return meta;
+  }
+
+  /**
+   * 删除会话：中止其运行、清理免审批记录、删除 checkpoint 与会话索引。
+   * @throws 会话不存在时抛错（由上层转为错误响应）。
+   */
+  deleteSession(sessionId: string): void {
+    this.mustGet(sessionId);
+    this.running.get(sessionId)?.abort();
+    this.running.delete(sessionId);
+    this.exemptions.delete(sessionId);
+    this.db.query(`DELETE FROM checkpoints WHERE thread_id = ?`).run(sessionId);
+    this.db.query(`DELETE FROM checkpoint_writes WHERE thread_id = ?`).run(sessionId);
+    this.sessions.delete(sessionId);
   }
 
   /** 会话不存在时抛出，由上层转为错误响应。 */

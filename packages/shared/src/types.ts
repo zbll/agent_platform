@@ -99,7 +99,7 @@ export type PendingAction =
 export interface SessionMeta {
   /** 会话 id（UUID），API 里传 workspace/会话操作的唯一句柄。 */
   id: string;
-  /** 会话标题，当前骨架恒为「新会话」（自动标题生成未做，见 roadmap）。 */
+  /** 会话标题，首条消息自动生成；可由用户重命名。 */
   title: string;
   /** 创建时间（ISO 8601）。 */
   createdAt: string;
@@ -109,6 +109,8 @@ export interface SessionMeta {
   workspace?: string;
   /** 上下文消息条数；骨架恒为 0（统计逻辑未接）。 */
   contextCount: number;
+  /** 是否置顶（置顶会话在列表中优先展示）。 */
+  pinned?: boolean;
 }
 
 /**

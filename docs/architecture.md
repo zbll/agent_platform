@@ -264,6 +264,8 @@ graph TB
 |---|---|---|
 | `session.create` | `{ workspace? }` | 新建会话，返回 `session_id` |
 | `session.list` / `session.get` | | 会话管理 |
+| `session.update` | `{ session_id, title?, pinned? }` | 重命名 / 置顶 |
+| `session.delete` | `{ session_id }` | 删除会话（含其 checkpoint） |
 | `run.invoke` | `{ session_id, content }` | 发起一轮 agent 运行 |
 | `run.resume` | `{ session_id, decision }`，`decision.kind` 为 `tool_approval`（`allows`/`always`）或 `ask_user`（`answer`） | 恢复 interrupt（审批/澄清） |
 | `run.cancel` | `{ session_id }` | 中止 |

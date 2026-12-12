@@ -16,6 +16,9 @@ export default function App() {
         conn={agent.conn}
         onNew={(workspace) => void agent.createSession(workspace)}
         onSwitch={(id) => void agent.switchSession(id)}
+        onRename={(id, title) => void agent.renameSession(id, title)}
+        onPin={(id, pinned) => void agent.pinSession(id, pinned)}
+        onDelete={(id) => void agent.deleteSession(id)}
         onOpenSettings={() => setSettingsOpen(true)}
       />
       <ChatArea

@@ -50,6 +50,29 @@ describe("WS 协议校验", () => {
     expect(zRequest.safeParse({ id: 4, method: "config.check", params: {} }).success).toBe(true);
   });
 
+  it("session.update 改名/置顶合法，空标题被拒", () => {
+    const ok = zRequest.safeParse({
+      id: 11,
+      method: "session.update",
+      params: { sessionId: "s1", title: "新标题", pinned: true },
+    });
+    expect(ok.success).toBe(true);
+    // 只带 sessionId 也合法（无操作）
+    expect(zRequest.safeParse({ id: 12, method: "session.update", params: { sessionId: "s1" } }).success).toBe(true);
+    // 空标题不合法
+    const empty = zRequest.safeParse({
+      id: 13,
+      method: "session.update",
+      params: { sessionId: "s1", title: "" },
+    });
+    expect(empty.success).toBe(false);
+  });
+
+  it("session.delete 合法，缺 sessionId 被拒", () => {
+    expect(zRequest.safeParse({ id: 14, method: "session.delete", params: { sessionId: "s1" } }).success).toBe(true);
+    expect(zRequest.safeParse({ id: 15, method: "session.delete", params: {} }).success).toBe(false);
+  });
+
   it("mcp.list 通过", () => {
     expect(zRequest.safeParse({ id: 8, method: "mcp.list", params: {} }).success).toBe(true);
   });

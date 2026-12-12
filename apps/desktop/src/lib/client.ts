@@ -100,6 +100,16 @@ export class AgentClient {
     return this.request("session.list") as Promise<SessionMeta[]>;
   }
 
+  /** 重命名 / 置顶会话，返回更新后的元数据。 */
+  updateSession(sessionId: string, patch: { title?: string; pinned?: boolean }): Promise<SessionMeta> {
+    return this.request("session.update", { sessionId, ...patch }) as Promise<SessionMeta>;
+  }
+
+  /** 删除会话（含其 checkpoint）。 */
+  deleteSession(sessionId: string): Promise<null> {
+    return this.request("session.delete", { sessionId }) as Promise<null>;
+  }
+
   /** 取会话消息回放（ChatItem[]）。 */
   getSession(sessionId: string): Promise<unknown> {
     return this.request("session.get", { sessionId });

@@ -55,6 +55,22 @@ export const zRequest = z.discriminatedUnion("method", [
   }),
   z.object({
     id: zId,
+    method: z.literal("session.update"),
+    params: z.object({
+      sessionId: z.string(),
+      /** 新标题（重命名）；缺省则不改。 */
+      title: z.string().min(1).optional(),
+      /** 置顶开关；缺省则不改。 */
+      pinned: z.boolean().optional(),
+    }),
+  }),
+  z.object({
+    id: zId,
+    method: z.literal("session.delete"),
+    params: z.object({ sessionId: z.string() }),
+  }),
+  z.object({
+    id: zId,
     method: z.literal("tools.list"),
     params: z.object({}).optional(),
   }),

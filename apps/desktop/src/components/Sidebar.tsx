@@ -1,5 +1,17 @@
-import { useState } from "react";
-import { MessageSquare, Plus, Settings } from "lucide-react";
+import { useMemo, useState } from "react";
+import type { ReactNode } from "react";
+import {
+  ChevronDown,
+  ChevronRight,
+  MessageSquare,
+  MoreHorizontal,
+  Pencil,
+  Pin,
+  PinOff,
+  Plus,
+  Settings,
+  Trash2,
+} from "lucide-react";
 import type { SessionMeta } from "@agent-platform/shared";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -11,6 +23,13 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { cn } from "@/lib/utils";
 import type { ConnectionState } from "@/hooks/useAgent";
 
@@ -20,6 +39,9 @@ interface SidebarProps {
   conn: ConnectionState;
   onNew: (workspace?: string) => void;
   onSwitch: (id: string) => void;
+  onRename: (id: string, title: string) => void;
+  onPin: (id: string, pinned: boolean) => void;
+  onDelete: (id: string) => void;
   onOpenSettings: () => void;
 }
 
@@ -29,16 +51,122 @@ function fmtTime(iso: string): string {
   return `${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
-/** 左侧会话列表：新建（可填工作区）/ 切换 / 连接状态。 */
-export function Sidebar({ sessions, activeId, conn, onNew, onSwitch, onOpenSettings }: SidebarProps) {
+/** 置顶分组在折叠状态表里的键（工作区分组用工作区路径、空串用默认键）。 */
+const PINNED_KEY = "__pinned__";
+const DEFAULT_WS_KEY = "";
+
+function groupByWorkspace(sessions: SessionMeta[]): Array<{ key: string; label: string; items: SessionMeta[] }> {
+  const map = new Map<string, SessionMeta[]>();
+  for (const s of sessions) {
+    const key = s.workspace ?? DEFAULT_WS_KEY;
+    const arr = map.get(key);
+    if (arr) arr.push(s);
+    else map.set(key, [s]);
+  }
+  return [...map.entries()].map(([key, items]) => ({
+    key,
+    label: key || "默认工作区",
+    items,
+  }));
+}
+
+/** 左侧会话列表：新建 / 切换 / 重命名 / 置顶，按工作区分组且分组可折叠。 */
+export function Sidebar({
+  sessions,
+  activeId,
+  conn,
+  onNew,
+  onSwitch,
+  onRename,
+  onPin,
+  onDelete,
+  onOpenSettings,
+}: SidebarProps) {
   const [open, setOpen] = useState(false);
   const [workspace, setWorkspace] = useState("");
+  const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
+  const [renameTarget, setRenameTarget] = useState<SessionMeta | null>(null);
+  const [renameTitle, setRenameTitle] = useState("");
+  const [deleteTarget, setDeleteTarget] = useState<SessionMeta | null>(null);
 
-  const confirm = () => {
+  const pinned = useMemo(() => sessions.filter((s) => s.pinned), [sessions]);
+  const groups = useMemo(() => groupByWorkspace(sessions.filter((s) => !s.pinned)), [sessions]);
+
+  const toggleGroup = (key: string) =>
+    setCollapsed((prev) => ({ ...prev, [key]: !prev[key] }));
+
+  const confirmNew = () => {
     onNew(workspace.trim() || undefined);
     setWorkspace("");
     setOpen(false);
   };
+
+  const openRename = (s: SessionMeta) => {
+    setRenameTarget(s);
+    setRenameTitle(s.title);
+  };
+  const confirmRename = () => {
+    if (!renameTarget) return;
+    const t = renameTitle.trim();
+    if (!t) return;
+    onRename(renameTarget.id, t);
+    setRenameTarget(null);
+  };
+  const confirmDelete = () => {
+    if (!deleteTarget) return;
+    onDelete(deleteTarget.id);
+    setDeleteTarget(null);
+  };
+
+  const renderRow = (s: SessionMeta) => (
+    <div
+      key={s.id}
+      className={cn("group flex items-center rounded-md hover:bg-accent", activeId === s.id && "bg-accent")}
+    >
+      <button
+        onClick={() => onSwitch(s.id)}
+        className="min-w-0 flex-1 px-2 py-1.5 text-left text-sm"
+        title={s.title}
+      >
+        <span className="flex items-center gap-2">
+          <MessageSquare className="size-3.5 shrink-0 text-muted-foreground" />
+          <span className="truncate">{s.title}</span>
+        </span>
+        <span className="block truncate pl-6 text-[11px] text-muted-foreground">
+          {s.workspace ? s.workspace : fmtTime(s.lastActiveAt)}
+        </span>
+      </button>
+      <div className="shrink-0 pr-1 opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100">
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <button
+              type="button"
+              aria-label="更多操作"
+              onClick={(e) => e.stopPropagation()}
+              className="rounded p-1 text-muted-foreground hover:bg-background/60 hover:text-foreground"
+            >
+              <MoreHorizontal className="size-3.5" />
+            </button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end" className="w-36">
+            <DropdownMenuItem onSelect={() => onPin(s.id, !s.pinned)}>
+              {s.pinned ? <PinOff /> : <Pin />}
+              {s.pinned ? "取消置顶" : "置顶"}
+            </DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => openRename(s)}>
+              <Pencil />
+              重命名
+            </DropdownMenuItem>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem variant="destructive" onSelect={() => setDeleteTarget(s)}>
+              <Trash2 />
+              删除
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      </div>
+    </div>
+  );
 
   return (
     <aside className="flex w-64 shrink-0 flex-col border-r bg-sidebar text-sidebar-foreground">
@@ -49,27 +177,33 @@ export function Sidebar({ sessions, activeId, conn, onNew, onSwitch, onOpenSetti
           新建
         </Button>
       </div>
-      <nav className="flex-1 space-y-1 overflow-y-auto p-2">
+      <nav className="flex-1 space-y-0.5 overflow-y-auto p-2">
         {sessions.length === 0 && (
           <p className="px-2 py-6 text-center text-xs text-muted-foreground">还没有会话，点「新建」开始</p>
         )}
-        {sessions.map((s) => (
-          <button
-            key={s.id}
-            onClick={() => onSwitch(s.id)}
-            className={cn(
-              "w-full rounded-md px-2 py-1.5 text-left text-sm hover:bg-accent",
-              activeId === s.id && "bg-accent",
-            )}
+
+        {pinned.length > 0 && (
+          <SessionGroup
+            label={`置顶`}
+            count={pinned.length}
+            collapsed={!!collapsed[PINNED_KEY]}
+            onToggle={() => toggleGroup(PINNED_KEY)}
           >
-            <span className="flex items-center gap-2">
-              <MessageSquare className="size-3.5 shrink-0 text-muted-foreground" />
-              <span className="truncate">{s.title}</span>
-            </span>
-            <span className="block pl-6 text-[11px] text-muted-foreground">
-              {s.workspace ? s.workspace : fmtTime(s.lastActiveAt)}
-            </span>
-          </button>
+            {pinned.map(renderRow)}
+          </SessionGroup>
+        )}
+
+        {groups.map((g) => (
+          <SessionGroup
+            key={g.key}
+            label={g.label}
+            title={g.key || undefined}
+            count={g.items.length}
+            collapsed={!!collapsed[g.key]}
+            onToggle={() => toggleGroup(g.key)}
+          >
+            {g.items.map(renderRow)}
+          </SessionGroup>
         ))}
       </nav>
       <div className="flex items-center gap-2 border-t p-2.5 text-xs text-muted-foreground">
@@ -104,7 +238,7 @@ export function Sidebar({ sessions, activeId, conn, onNew, onSwitch, onOpenSetti
             value={workspace}
             onChange={(e) => setWorkspace(e.target.value)}
             onKeyDown={(e) => {
-              if (e.key === "Enter") confirm();
+              if (e.key === "Enter") confirmNew();
             }}
             placeholder="工作区目录（可选）"
           />
@@ -112,10 +246,81 @@ export function Sidebar({ sessions, activeId, conn, onNew, onSwitch, onOpenSetti
             <Button variant="outline" onClick={() => setOpen(false)}>
               取消
             </Button>
-            <Button onClick={confirm}>创建</Button>
+            <Button onClick={confirmNew}>创建</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={!!renameTarget} onOpenChange={(o) => !o && setRenameTarget(null)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>重命名会话</DialogTitle>
+            <DialogDescription>给这个会话起一个便于识别的标题。</DialogDescription>
+          </DialogHeader>
+          <Input
+            autoFocus
+            value={renameTitle}
+            onChange={(e) => setRenameTitle(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") confirmRename();
+            }}
+            placeholder="会话标题"
+          />
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setRenameTarget(null)}>
+              取消
+            </Button>
+            <Button onClick={confirmRename} disabled={!renameTitle.trim()}>
+              保存
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={!!deleteTarget} onOpenChange={(o) => !o && setDeleteTarget(null)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>删除会话</DialogTitle>
+            <DialogDescription>
+              确定删除「{deleteTarget?.title}」吗？该会话的对话记录会一并删除，且不可恢复。
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setDeleteTarget(null)}>
+              取消
+            </Button>
+            <Button variant="destructive" onClick={confirmDelete}>
+              删除
+            </Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
     </aside>
+  );
+}
+
+/** 可折叠的分组外壳（置顶 / 各工作区共用）。 */
+function SessionGroup(props: {
+  label: string;
+  title?: string;
+  count: number;
+  collapsed: boolean;
+  onToggle: () => void;
+  children: ReactNode;
+}) {
+  const { label, title, count, collapsed, onToggle, children } = props;
+  return (
+    <div>
+      <button
+        onClick={onToggle}
+        title={title}
+        className="flex w-full items-center gap-1 rounded px-1.5 py-1 text-[11px] font-medium tracking-wide text-muted-foreground hover:text-foreground"
+      >
+        {collapsed ? <ChevronRight className="size-3.5 shrink-0" /> : <ChevronDown className="size-3.5 shrink-0" />}
+        <span className="truncate">{label}</span>
+        <span className="ml-auto tabular-nums">{count}</span>
+      </button>
+      {!collapsed && <div className="space-y-0.5">{children}</div>}
+    </div>
   );
 }
