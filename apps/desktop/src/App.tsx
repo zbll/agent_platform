@@ -57,7 +57,6 @@ export default function App() {
           onOpenChange={setSettingsOpen}
           getConfig={agent.getProviderConfig}
           saveProfiles={agent.saveProfiles}
-          checkConfig={agent.checkProviderConfig}
           listModels={agent.listModels}
           getMcp={agent.getMcpServers}
           saveMcp={agent.saveMcpServers}
