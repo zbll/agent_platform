@@ -1,9 +1,7 @@
 import { useEffect, useState } from "react";
 import type { ReactNode } from "react";
-import { Plus, Pencil, Trash2, Cpu, Plug } from "lucide-react";
+import { Cpu, Plug } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Badge } from "@/components/ui/badge";
 import {
   Dialog,
   DialogContent,
@@ -14,42 +12,20 @@ import {
 } from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
 import type { McpServerConfig, McpServerInfo, ProviderConfig, ProviderProfile } from "@agent-platform/shared";
-
-const PROVIDERS: { value: string; label: string; hint: string }[] = [
-  { value: "mock", label: "mock（开发替身）", hint: "无需 key / 网络" },
-  { value: "openai-compatible", label: "OpenAI 兼容（DeepSeek/豆包/通义…）", hint: "需 key + baseURL" },
-  { value: "anthropic", label: "Anthropic（Claude）", hint: "需 key" },
-  { value: "ollama", label: "Ollama（本地）", hint: "无需 key" },
-];
-
-/** provider 配置档的编辑形态（字段全字符串便于 Input 绑定）。 */
-interface ProfileRow {
-  name: string;
-  provider: string;
-  model: string;
-  baseUrl: string;
-  /** 是否已保存 key（界面提示用，不回传 key 值）。 */
-  hasKey?: boolean;
-}
-
-/** MCP 服务的编辑/展示形态。 */
-interface McpRow {
-  key: string;
-  name: string;
-  command: string;
-  args: string;
-  enabled: boolean;
-  status?: "connected" | "error" | "disabled";
-  tools: number;
-  error?: string;
-}
-
-interface McpDraft {
-  name: string;
-  command: string;
-  args: string;
-  enabled: boolean;
-}
+import { ModelPane } from "./settings/ModelPane";
+import { McpPane } from "./settings/McpPane";
+import { ProfileEditDialog } from "./settings/ProfileEditDialog";
+import { McpEditDialog } from "./settings/McpEditDialog";
+import {
+  mcpRowFromInfo,
+  rowsFromConfig,
+  toProfiles,
+  type McpDraft,
+  type McpEditState,
+  type McpRow,
+  type ProfileEditState,
+  type ProfileRow,
+} from "./settings/types";
 
 interface SettingsDialogProps {
   open: boolean;
@@ -72,39 +48,10 @@ interface SettingsDialogProps {
 
 type Tab = "model" | "mcp";
 
-const field =
-  "h-8 rounded-md border border-input bg-background px-2.5 text-sm outline-none focus:border-ring focus:ring-2 focus:ring-ring/50";
-
-const toProfiles = (rows: ProfileRow[]): ProviderProfile[] =>
-  rows.map((p) => ({
-    name: p.name.trim(),
-    provider: p.provider,
-    model: p.model.trim(),
-    baseUrl: p.baseUrl.trim() || undefined,
-  }));
-
-/** ProviderConfig.profiles → 编辑行（带 hasKey 供界面提示）。 */
-const rowsFromConfig = (c: ProviderConfig): ProfileRow[] =>
-  (c.profiles ?? []).map((p) => ({
-    name: p.name,
-    provider: p.provider,
-    model: p.model,
-    baseUrl: p.baseUrl ?? "",
-    hasKey: Boolean(p.hasKey),
-  }));
-
-const mcpRowFromInfo = (s: McpServerInfo): McpRow => ({
-  key: s.name,
-  name: s.name,
-  command: s.config?.command ?? "",
-  args: (s.config?.args ?? []).join(" "),
-  enabled: s.config?.enabled !== false,
-  status: s.status,
-  tools: s.tools,
-  error: s.error,
-});
-
-/** 设置页：左侧大类（模型 / MCP 服务），右侧对应内容。 */
+/**
+ * 设置页容器：左侧大类（模型 / MCP 服务），右侧内容。
+ * 具体面板与二级编辑弹窗拆在 `./settings/*`。
+ */
 export function SettingsDialog(props: SettingsDialogProps) {
   const { open, onOpenChange, getConfig, saveProfiles, listModels, getMcp, saveMcp } = props;
   const [tab, setTab] = useState<Tab>("model");
@@ -113,12 +60,8 @@ export function SettingsDialog(props: SettingsDialogProps) {
   const [mcpRows, setMcpRows] = useState<McpRow[]>([]);
   const [notice, setNotice] = useState<{ kind: "ok" | "err"; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
-  const [checking, setChecking] = useState(false);
-  const [checkMsg, setCheckMsg] = useState<{ kind: "ok" | "err"; text: string } | null>(null);
-
-  // 二级编辑弹窗
-  const [profileEdit, setProfileEdit] = useState<{ index: number; draft: ProfileRow; apiKey: string } | null>(null);
-  const [mcpEdit, setMcpEdit] = useState<{ key: string; isNew: boolean; draft: McpDraft } | null>(null);
+  const [profileEdit, setProfileEdit] = useState<ProfileEditState | null>(null);
+  const [mcpEdit, setMcpEdit] = useState<McpEditState | null>(null);
 
   // 打开时载入配置档与 MCP 服务
   useEffect(() => {
@@ -180,8 +123,7 @@ export function SettingsDialog(props: SettingsDialogProps) {
     const draft: ProfileRow =
       index >= 0
         ? { ...profiles[index] }
-        : { name: `配置${profiles.length + 1}`, provider: "mock", model: "", baseUrl: "", hasKey: false };
-    setCheckMsg(null);
+        : { name: `配置${profiles.length + 1}`, provider: "openai-compatible", model: "", baseUrl: "", hasKey: false };
     setProfileEdit({ index, draft, apiKey: "" });
   };
 
@@ -196,7 +138,8 @@ export function SettingsDialog(props: SettingsDialogProps) {
     if (profiles.some((p, i) => i !== index && p.name.trim() === name)) {
       return setNotice({ kind: "err", text: `配置档名称重复：${name}` });
     }
-    const nextRows = index >= 0 ? profiles.map((p, i) => (i === index ? { ...draft, name } : p)) : [...profiles, { ...draft, name }];
+    const nextRows =
+      index >= 0 ? profiles.map((p, i) => (i === index ? { ...draft, name } : p)) : [...profiles, { ...draft, name }];
     const active = activeName && nextRows.some((p) => p.name === activeName) ? activeName : nextRows[0]!.name;
     setBusy(true);
     setNotice(null);
@@ -224,30 +167,6 @@ export function SettingsDialog(props: SettingsDialogProps) {
       setNotice({ kind: "err", text: (e as Error).message });
     } finally {
       setBusy(false);
-    }
-  };
-
-  /** 检查当前编辑配置档的凭据：用该档已保存的 key 尝试拉模型列表。 */
-  const doCheck = async () => {
-    if (!profileEdit) return;
-    setChecking(true);
-    setCheckMsg(null);
-    try {
-      const name = profileEdit.draft.name.trim();
-      const r = await listModels({
-        provider: profileEdit.draft.provider,
-        baseUrl: profileEdit.draft.baseUrl.trim() || undefined,
-        profileName: name || undefined,
-      });
-      setCheckMsg(
-        r.error
-          ? { kind: "err", text: `检查失败：${r.error}` }
-          : { kind: "ok", text: `连接正常，可用模型 ${r.models.length} 个` },
-      );
-    } catch (e) {
-      setCheckMsg({ kind: "err", text: (e as Error).message });
-    } finally {
-      setChecking(false);
     }
   };
 
@@ -347,13 +266,6 @@ export function SettingsDialog(props: SettingsDialogProps) {
 
   /* ---------------- 渲染 ---------------- */
 
-  const statusBadge = (r: McpRow) => {
-    if (!r.enabled) return <Badge variant="outline">已停用</Badge>;
-    if (r.status === "connected") return <Badge variant="secondary">已连接 · {r.tools} 工具</Badge>;
-    if (r.status === "error") return <Badge variant="destructive">连接失败</Badge>;
-    return <Badge variant="outline">未知</Badge>;
-  };
-
   const navItem = (t: Tab, label: string, icon: ReactNode) => (
     <button
       onClick={() => setTab(t)}
@@ -384,91 +296,24 @@ export function SettingsDialog(props: SettingsDialogProps) {
 
             <div className="min-w-0 flex-1 space-y-3 overflow-y-auto pr-1" style={{ maxHeight: "55vh" }}>
               {tab === "model" && (
-                <div className="space-y-2">
-                  {profiles.map((p, i) => {
-                    const isActive = p.name === activeName;
-                    return (
-                      <div
-                        key={i}
-                        className={cn(
-                          "flex items-center gap-2 rounded-md border p-2.5",
-                          isActive && "border-primary/50 bg-accent/40",
-                        )}
-                      >
-                        <div className="min-w-0 flex-1">
-                          <div className="flex items-center gap-2">
-                            <span className="truncate text-sm font-medium">{p.name}</span>
-                            {isActive && <Badge>当前生效</Badge>}
-                          </div>
-                          <div className="truncate text-[11px] text-muted-foreground">
-                            {p.provider} · {p.model}
-                            {p.baseUrl ? ` · ${p.baseUrl}` : ""}
-                          </div>
-                        </div>
-                        {!isActive && (
-                          <Button size="sm" variant="outline" onClick={() => void activate(p.name)} disabled={busy}>
-                            设为生效
-                          </Button>
-                        )}
-                        <Button
-                          size="icon-sm"
-                          variant="secondary"
-                          onClick={() => openProfileEdit(i)}
-                          disabled={busy}
-                          aria-label="设置"
-                          title="设置"
-                        >
-                          <Pencil />
-                        </Button>
-                      </div>
-                    );
-                  })}
-                  <Button variant="outline" size="sm" onClick={() => openProfileEdit(-1)} disabled={busy}>
-                    <Plus />
-                    新建配置
-                  </Button>
-                </div>
+                <ModelPane
+                  profiles={profiles}
+                  activeName={activeName}
+                  busy={busy}
+                  onActivate={(name) => void activate(name)}
+                  onEdit={openProfileEdit}
+                  onNew={() => openProfileEdit(-1)}
+                />
               )}
 
               {tab === "mcp" && (
-                <div className="space-y-2">
-                  {mcpRows.length === 0 && (
-                    <p className="text-[11px] text-muted-foreground">尚未配置 MCP 服务，点「添加服务」。</p>
-                  )}
-                  {mcpRows.map((r) => (
-                    <div key={r.key} className={cn("space-y-1.5 rounded-md border p-2.5", !r.enabled && "opacity-70")}>
-                      <div className="flex items-center gap-2">
-                        <span className="truncate font-mono text-sm font-medium">{r.name}</span>
-                        {statusBadge(r)}
-                        <div className="ml-auto flex shrink-0 items-center gap-1">
-                          <Button size="sm" variant="outline" onClick={() => void toggleMcp(r.key)} disabled={busy}>
-                            {r.enabled ? "停用" : "启用"}
-                          </Button>
-                          <Button
-                            size="icon-sm"
-                            variant="secondary"
-                            onClick={() => openMcpEdit(r.key)}
-                            disabled={busy}
-                            aria-label="编辑"
-                            title="编辑"
-                          >
-                            <Pencil />
-                          </Button>
-                        </div>
-                      </div>
-                      <div className="truncate text-[11px] text-muted-foreground">
-                        {r.command} {r.args}
-                      </div>
-                      {r.enabled && r.status === "error" && (
-                        <p className="text-[11px] text-red-600">{r.error}</p>
-                      )}
-                    </div>
-                  ))}
-                  <Button variant="outline" size="sm" onClick={() => openMcpEdit("")} disabled={busy}>
-                    <Plus />
-                    添加服务
-                  </Button>
-                </div>
+                <McpPane
+                  rows={mcpRows}
+                  busy={busy}
+                  onToggle={(key) => void toggleMcp(key)}
+                  onEdit={openMcpEdit}
+                  onAdd={() => openMcpEdit("")}
+                />
               )}
 
               {notice && (
@@ -487,127 +332,26 @@ export function SettingsDialog(props: SettingsDialogProps) {
         </DialogContent>
       </Dialog>
 
-      {/* 二级：模型配置档编辑 */}
-      <Dialog open={!!profileEdit} onOpenChange={(o) => !o && setProfileEdit(null)}>
-        <DialogContent className="sm:max-w-md">
-          <DialogHeader>
-            <DialogTitle>{profileEdit && profileEdit.index >= 0 ? "编辑模型配置" : "新建模型配置"}</DialogTitle>
-            <DialogDescription>一个命名配置档，保存后可随时在上方列表切换生效。</DialogDescription>
-          </DialogHeader>
-          {profileEdit && (
-            <div className="space-y-3">
-              <label className="block space-y-1">
-                <span className="text-xs text-muted-foreground">名称</span>
-                <Input value={profileEdit.draft.name} onChange={(e) => patchDraft({ name: e.target.value })} placeholder="如 deepseek / ollama" />
-              </label>
-              <label className="block space-y-1">
-                <span className="text-xs text-muted-foreground">Provider</span>
-                <select
-                  value={profileEdit.draft.provider}
-                  onChange={(e) => patchDraft({ provider: e.target.value })}
-                  className={cn(field, "w-full cursor-pointer")}
-                >
-                  {PROVIDERS.map((p) => (
-                    <option key={p.value} value={p.value}>
-                      {p.label}
-                    </option>
-                  ))}
-                </select>
-                <span className="block text-[11px] text-muted-foreground">
-                  {PROVIDERS.find((p) => p.value === profileEdit.draft.provider)?.hint}
-                </span>
-              </label>
-              <p className="text-[11px] text-muted-foreground">模型名不在此配置：保存后在聊天输入框右下角展开选择。</p>
-              <label className="block space-y-1">
-                <span className="text-xs text-muted-foreground">Base URL（OpenAI 兼容 / Ollama 可填）</span>
-                <Input value={profileEdit.draft.baseUrl} onChange={(e) => patchDraft({ baseUrl: e.target.value })} placeholder="如 https://api.deepseek.com" />
-              </label>
-              <div className="space-y-1">
-                <span className="block text-xs text-muted-foreground">API Key（加密保存；留空则不修改）</span>
-                <div className="flex gap-2">
-                  <Input
-                    type="password"
-                    value={profileEdit.apiKey}
-                    onChange={(e) => setProfileEdit({ ...profileEdit, apiKey: e.target.value })}
-                    placeholder={profileEdit.draft.hasKey ? "已保存（留空则不修改）" : "未配置"}
-                    className="flex-1"
-                  />
-                  <Button variant="outline" onClick={() => void doCheck()} disabled={busy || checking}>
-                    {checking ? "检查中…" : "检查凭据"}
-                  </Button>
-                </div>
-                {checkMsg && (
-                  <p className={cn("text-xs", checkMsg.kind === "ok" ? "text-emerald-600" : "text-red-600")}>
-                    {checkMsg.text}
-                  </p>
-                )}
-              </div>
-            </div>
-          )}
-          <DialogFooter className="flex items-center gap-2">
-            {profileEdit && profileEdit.index >= 0 && profiles.length > 1 && (
-              <Button variant="destructive" onClick={deleteProfileEdit} disabled={busy} className="mr-auto">
-                <Trash2 />
-                删除
-              </Button>
-            )}
-            <Button variant="outline" onClick={() => setProfileEdit(null)} disabled={busy}>
-              取消
-            </Button>
-            <Button onClick={saveProfileEdit} disabled={busy}>
-              保存
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      <ProfileEditDialog
+        profileEdit={profileEdit}
+        canDelete={profiles.length > 1}
+        busy={busy}
+        listModels={listModels}
+        onPatchDraft={patchDraft}
+        onApiKeyChange={(value) => setProfileEdit((pe) => (pe ? { ...pe, apiKey: value } : pe))}
+        onSave={() => void saveProfileEdit()}
+        onDelete={() => void deleteProfileEdit()}
+        onClose={() => setProfileEdit(null)}
+      />
 
-      {/* 二级：MCP 服务编辑 */}
-      <Dialog open={!!mcpEdit} onOpenChange={(o) => !o && setMcpEdit(null)}>
-        <DialogContent className="sm:max-w-md">
-          <DialogHeader>
-            <DialogTitle>{mcpEdit && !mcpEdit.isNew ? "编辑 MCP 服务" : "添加 MCP 服务"}</DialogTitle>
-            <DialogDescription>stdio 服务；停用后不再连接、不注册工具。</DialogDescription>
-          </DialogHeader>
-          {mcpEdit && (
-            <div className="space-y-3">
-              <label className="block space-y-1">
-                <span className="text-xs text-muted-foreground">名称</span>
-                <Input value={mcpEdit.draft.name} onChange={(e) => patchMcpDraft({ name: e.target.value })} placeholder="如 echo" />
-              </label>
-              <label className="block space-y-1">
-                <span className="text-xs text-muted-foreground">命令</span>
-                <Input value={mcpEdit.draft.command} onChange={(e) => patchMcpDraft({ command: e.target.value })} placeholder="如 bun" />
-              </label>
-              <label className="block space-y-1">
-                <span className="text-xs text-muted-foreground">参数（空格分隔）</span>
-                <Input value={mcpEdit.draft.args} onChange={(e) => patchMcpDraft({ args: e.target.value })} placeholder="run --cwd apps/core script/mcp-echo.mjs" />
-              </label>
-              <label className="flex items-center gap-2 text-sm">
-                <input
-                  type="checkbox"
-                  checked={mcpEdit.draft.enabled}
-                  onChange={(e) => patchMcpDraft({ enabled: e.target.checked })}
-                />
-                启用该服务
-              </label>
-            </div>
-          )}
-          <DialogFooter className="flex items-center gap-2">
-            {mcpEdit && !mcpEdit.isNew && (
-              <Button variant="destructive" onClick={deleteMcpEdit} disabled={busy} className="mr-auto">
-                <Trash2 />
-                删除
-              </Button>
-            )}
-            <Button variant="outline" onClick={() => setMcpEdit(null)} disabled={busy}>
-              取消
-            </Button>
-            <Button onClick={saveMcpEdit} disabled={busy}>
-              保存
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      <McpEditDialog
+        mcpEdit={mcpEdit}
+        busy={busy}
+        onPatchDraft={patchMcpDraft}
+        onSave={() => void saveMcpEdit()}
+        onDelete={() => void deleteMcpEdit()}
+        onClose={() => setMcpEdit(null)}
+      />
     </>
   );
 }
