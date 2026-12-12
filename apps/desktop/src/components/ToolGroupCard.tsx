@@ -1,0 +1,52 @@
+import { ChevronRight, Wrench } from "lucide-react";
+import type { ToolCallDto } from "@agent-platform/shared";
+import type { UiMessage } from "@/hooks/useAgent";
+import {
+  aggregateToolStatus,
+  statusFromResult,
+  summarizeArgs,
+  toolLabel,
+} from "@/lib/toolDisplay";
+import { ToolCard, ToolStatusLabel } from "./ToolCard";
+
+export interface ToolGroupCall {
+  call: ToolCallDto;
+  result?: UiMessage;
+}
+
+/**
+ * 连续工具调用折叠组：一次运行里多个工具调用且中间没有其他输出时，
+ * 合并成一行「调用 N 个工具」，展开后逐个查看输入/输出。
+ */
+export function ToolGroupCard({ calls }: { calls: ToolGroupCall[] }) {
+  const statuses = calls.map(({ call, result }) =>
+    result ? statusFromResult(call.name, result.content) : "pending",
+  );
+  const status = aggregateToolStatus(statuses);
+  const labels = [...new Set(calls.map(({ call }) => toolLabel(call.name)))];
+  const summary = labels.slice(0, 3).join("、") + (labels.length > 3 ? " …" : "");
+
+  return (
+    <details className="group w-full rounded-md border bg-card text-xs">
+      <summary className="flex cursor-pointer list-none items-center gap-2 px-2.5 py-1.5 [&::-webkit-details-marker]:hidden">
+        <Wrench className="size-3.5 shrink-0 text-muted-foreground" />
+        <span className="shrink-0 font-medium">调用 {calls.length} 个工具</span>
+        <span className="min-w-0 flex-1 truncate text-muted-foreground">{summary}</span>
+        <ToolStatusLabel status={status} />
+        <ChevronRight className="size-3.5 shrink-0 text-muted-foreground transition-transform group-open:rotate-90" />
+      </summary>
+      <div className="space-y-1 border-t p-1.5">
+        {calls.map(({ call, result }, index) => (
+          <ToolCard
+            key={`${call.id || "call"}-${index}`}
+            name={call.name}
+            summary={summarizeArgs(call.argsText)}
+            status={result ? statusFromResult(call.name, result.content) : "pending"}
+            input={call.argsText}
+            output={result?.content}
+          />
+        ))}
+      </div>
+    </details>
+  );
+}

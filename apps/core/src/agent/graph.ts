@@ -82,6 +82,11 @@ function makeAgentNode(boundLl: Runnable<BaseMessage[], AIMessage>) {
     const response = chunks.length
       ? ((chunks as AIMessageChunk[]).reduce((acc, c) => acc.concat(c)) as unknown as AIMessage)
       : ((await boundLl.invoke([...s.messages])) as AIMessage);
+    // 记录 agent 消息的完成时间；前端只给"没有工具调用的最终答复"展示时间。
+    response.additional_kwargs = {
+      ...(response.additional_kwargs ?? {}),
+      ts: new Date().toISOString(),
+    };
     const toolCalls: ToolCall[] = response.tool_calls ?? [];
     return {
       messages: [response],

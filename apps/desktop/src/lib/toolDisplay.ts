@@ -32,6 +32,16 @@ export function statusFromResult(name: string, content: string): ToolStatus {
   return "success";
 }
 
+/** 合并多个工具的状态：失败优先，其次运行中/拒绝/无结果。 */
+export function aggregateToolStatus(statuses: ToolStatus[]): ToolStatus {
+  if (statuses.includes("failed")) return "failed";
+  if (statuses.includes("running")) return "running";
+  if (statuses.includes("denied")) return "denied";
+  if (statuses.includes("pending")) return "pending";
+  if (statuses.length > 0 && statuses.every((s) => s === "answered")) return "answered";
+  return "success";
+}
+
 const SUMMARY_KEYS = ["question", "path", "filename", "dir", "url", "query", "content"];
 
 /** 把参数 JSON 压成一句可读摘要（优先取路径/文件名/URL/问题等关键字段）。 */

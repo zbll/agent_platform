@@ -8,6 +8,7 @@ import { Markdown } from "@/components/Markdown";
 import { MessageView } from "@/components/MessageView";
 import { ContextMeter } from "@/components/ContextMeter";
 import { ToolCard } from "@/components/ToolCard";
+import { ToolGroupCard } from "@/components/ToolGroupCard";
 import { ToolLog } from "@/components/ToolLog";
 import { ApprovalPanel } from "@/components/ApprovalPanel";
 import { AskPanel } from "@/components/AskPanel";
@@ -168,7 +169,7 @@ export function ChatArea(props: ChatAreaProps) {
         {timeline.map((item) =>
           item.type === "message" ? (
             <MessageView key={item.key} message={item.message} />
-          ) : (
+          ) : item.type === "tool" ? (
             <ToolCard
               key={item.key}
               name={item.call.name}
@@ -177,6 +178,8 @@ export function ChatArea(props: ChatAreaProps) {
               input={item.call.argsText}
               output={item.result?.content}
             />
+          ) : (
+            <ToolGroupCard key={item.key} calls={item.calls} />
           ),
         )}
 

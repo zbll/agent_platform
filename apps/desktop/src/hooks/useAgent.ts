@@ -244,7 +244,7 @@ export function useAgent() {
                     messages: (msgs as ChatItem[]).map((m) => ({
                       ...m,
                       id: uid(),
-                      ts: new Date().toISOString(),
+                      ts: m.ts ?? "",
                     })),
                   });
                   dispatch({ type: "context", context: ctx });
@@ -394,7 +394,7 @@ export function useAgent() {
         dispatch({
           type: "active",
           activeId: id,
-          messages: (messages as ChatItem[]).map((m) => ({ ...m, id: uid(), ts: new Date().toISOString() })),
+          messages: (messages as ChatItem[]).map((m) => ({ ...m, id: uid(), ts: m.ts ?? "" })),
           tools: [],
         });
         dispatch({ type: "context", context: ctx });

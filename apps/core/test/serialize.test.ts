@@ -25,5 +25,12 @@ describe("消息序列化", () => {
     });
 
     expect(serializeMessage(new HumanMessage("你好"))).toEqual({ role: "user", content: "你好" });
+
+    // 消息时间从 additional_kwargs.ts 读出（用户消息与 agent 最终答复会带）
+    const stamped = new HumanMessage({
+      content: "带时间",
+      additional_kwargs: { ts: "2026-12-12T10:00:00.000Z" },
+    });
+    expect(serializeMessage(stamped).ts).toBe("2026-12-12T10:00:00.000Z");
   });
 });

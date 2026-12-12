@@ -55,10 +55,7 @@ export function ToolCard({ name, summary, status, input, output, live }: ToolCar
           <span className="shrink-0 font-mono text-[10px] text-muted-foreground/70">{name}</span>
         )}
         <span className="min-w-0 flex-1 truncate text-muted-foreground">{summary}</span>
-        <span className={cn("flex shrink-0 items-center gap-1", STATUS_CLASS[status])}>
-          {status === "running" && <Loader2 className="size-3 animate-spin" />}
-          {STATUS_TEXT[status]}
-        </span>
+        <ToolStatusLabel status={status} />
         <ChevronRight className="size-3.5 shrink-0 text-muted-foreground transition-transform group-open:rotate-90" />
       </summary>
 
@@ -72,6 +69,16 @@ export function ToolCard({ name, summary, status, input, output, live }: ToolCar
         )}
       </div>
     </details>
+  );
+}
+
+/** 状态标签（工具卡片与工具组共用）。 */
+export function ToolStatusLabel({ status }: { status: ToolStatus }) {
+  return (
+    <span className={cn("flex shrink-0 items-center gap-1", STATUS_CLASS[status])}>
+      {status === "running" && <Loader2 className="size-3 animate-spin" />}
+      {STATUS_TEXT[status]}
+    </span>
   );
 }
 

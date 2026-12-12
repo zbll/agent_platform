@@ -75,6 +75,8 @@ export function serializeMessage(m: BaseMessage): ChatItem {
     // 前端用 toolCallId 把工具结果与 assistant 消息里的 tool_calls 配对成一张卡片。
     item.toolCallId = m.tool_call_id;
   }
+  const ts = m.additional_kwargs?.ts;
+  if (typeof ts === "string") item.ts = ts;
   return item;
 }
 
@@ -344,7 +346,12 @@ export class AgentRuntime {
       this.sessions.touch(sessionId);
     }
     const input = {
-      messages: [new HumanMessage(content)],
+      messages: [
+        new HumanMessage({
+          content,
+          additional_kwargs: { ts: new Date().toISOString() },
+        }),
+      ],
       context: { workspace: meta.workspace },
     };
     let interrupted = false;

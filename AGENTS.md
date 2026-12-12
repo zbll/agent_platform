@@ -40,7 +40,7 @@ provider 默认由环境变量配置：`AGENT_MODEL_PROVIDER`（mock/openai-comp
   - 服务端 → 客户端事件：`token` / `state` / `tool` / `interrupt` / `done` / `error`
 - **工具**（`apps/core/src/tools/registry.ts`）：注册表 + 风险等级。**内置工具副作用注册**需显式 `import "../tools/registerBuiltins"`（在 graph.ts 顶部；测试里也要 import，否则 listTools 为空）。已内置：`web_fetch`、`write_memo`、`file_list`、`file_read`、`doc_read`（pdf/docx/xlsx/pptx 本地解析）、`ask_user`（澄清，`ask` 节点接管，`run` 不会被调用）；MCP 远端工具经 `mcp/manager.ts`（stdio，`[mcp.servers]` 配置，设置页可增删改、保存即重连）拉平注册，命名 `服务名_工具名`。沙箱（`tools/sandbox.ts`）：工作区路径白名单、SSRF 地址黑名单。
 - **持久化**：`apps/core/src/store/checkpointer.ts`（bun:sqlite 自实现 langgraph checkpointer）+ `sessions.ts`（会话索引）/ `db.ts`（打开数据库，支持 `:memory:`）。
-- **前端**（`apps/desktop/src`）：设置页左右分栏（模型 / MCP），模型面板管理多套 provider 配置档并「设为生效」；模型名不在设置里，改在聊天输入框右下角从当前档 Base URL 拉取选择；设置相关组件拆在 `components/settings/`。mock 仅后端离线测试用，设置页不再提供。聊天区 assistant 消息按 Markdown 渲染；工具调用与结果按 `toolCallId` 合并成内联的单行卡片，展开看输入/输出原文（失败自动展开）；运行中由 `phase` 显示"思考中/执行工具/等待审批"；模型下拉框右侧的上下文占用由 `context.get` 估算（消息/工具/系统提示分类）。
+- **前端**（`apps/desktop/src`）：设置页左右分栏（模型 / MCP），模型面板管理多套 provider 配置档并「设为生效」；模型名不在设置里，改在聊天输入框右下角从当前档 Base URL 拉取选择；设置相关组件拆在 `components/settings/`。mock 仅后端离线测试用，设置页不再提供。聊天区 assistant 消息按 Markdown 渲染；工具调用与结果按 `toolCallId` 合并成内联的单行卡片，连续调用折叠为「调用 N 个工具」分组，展开看输入/输出原文（失败自动展开）；运行中由 `phase` 显示"思考中/执行工具/等待审批"；用户消息与 agent 最终答复显示时间（中间的工具调用/分步输出不算一次对话）；模型下拉框右侧的上下文占用由 `context.get` 估算（消息/工具/系统提示分类）。
 - **桌面壳**（`apps/desktop/src-tauri`）：Tauri 2 薄壳，`lib.rs` 生成 token、以 `AGENT_PORT=0` 拉起 sidecar、解析其实际 WS 地址后注入 WebView（`__AGENT_WS_URL__` / `__AGENT_WS_TOKEN__`），退出时回收子进程；构建脚本见 `apps/desktop/script/prepare-sidecar.mjs` 与 `package.json` 的 `dev:shell` / `build:shell`。
 
 ## 关键技术约束（踩过的坑，务必备照执行）
@@ -54,6 +54,7 @@ provider 默认由环境变量配置：`AGENT_MODEL_PROVIDER`（mock/openai-comp
 7. **API key 加密落盘**：key 以 AES-GCM 密文存 `config.toml`（`api_key_enc`），主密钥在 `~/.agent-platform/secret.key`（见 `security/crypto.ts`）；绝不把明文 key 写进代码/提交。新增 key 相关逻辑走加密工具，不再使用环境变量。
 8. **动态 import 的第三方包要写子路径**：`bun build --compile` 会连动态 import 一起打包，根导出不存在会直接构建失败。已踩过：`read-excel-file` v9 的 `exports` 只有子路径，须 `import("read-excel-file/universal")` 并用其 `readSheet`（默认导出已改为返回全部 sheet）。改了动态依赖后跑一次 `bun run sidecar`。
 9. **Tauri sidecar 约定**：core 产物须按 `<name>-<target-triple>[.exe]` 放在 `apps/desktop/src-tauri/binaries/`（`apps/desktop/script/prepare-sidecar.mjs` 自动编译并复制，该目录被 `src-tauri/.gitignore` 忽略）。壳生成随机 token 后经 `AGENT_WS_TOKEN` 传给 sidecar，并设 `AGENT_PORT=0` 让 sidecar 用系统分配端口；壳从 sidecar 输出的 `[core] ws://host:port` 解析实际地址，然后把 `window.__AGENT_WS_URL__` 与 `window.__AGENT_WS_TOKEN__` 一起注入 WebView——不要改成命令行参数或写进前端构建产物。壳与独立 core 可并存（端口不冲突），但默认共用同一个 `agent.db`。
+10. **消息时间存在 `additional_kwargs.ts`**：用户消息在 `runtime.invoke` 创建 HumanMessage 时写入，agent 消息在 `graph.ts` 的 agent 节点返回前写入；`serializeMessage` 转成 `ChatItem.ts`。前端只给用户消息与"没有 tool_calls 的最终答复"展示时间，不要在 UI 里用加载时间冒充消息时间。
 
 ## 新增改动时的检查清单
 

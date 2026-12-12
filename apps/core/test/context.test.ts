@@ -46,6 +46,10 @@ describe("上下文占用估算", () => {
       expect(stats.sessionId).toBe(session.id);
       expect(stats.usedTokens).toBeGreaterThan(0);
       expect(stats.categories.find((c) => c.key === "messages")?.tokens).toBeGreaterThan(0);
+      // 用户消息与 agent 最终答复都带时间戳
+      const history = await rt.messages(session.id);
+      expect(history.find((m) => m.role === "user")?.ts).toBeTruthy();
+      expect(history.filter((m) => m.role === "assistant").at(-1)?.ts).toBeTruthy();
     } finally {
       rt.close();
     }

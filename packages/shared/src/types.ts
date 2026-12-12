@@ -134,6 +134,8 @@ export interface ChatItem {
   toolCalls?: ToolCallDto[];
   /** tool 消息对应的调用 id（前端据此把结果挂到对应工具卡片）。 */
   toolCallId?: string;
+  /** 消息时间（ISO 8601）。用户消息与 agent 最终答复会带，用于展示对话时间。 */
+  ts?: string;
   /** 状态卡片前端画展开/收起用的稳定标识（预留，骨架未赋值）。 */
   id?: string;
 }
