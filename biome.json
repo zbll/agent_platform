@@ -6,7 +6,7 @@
     "useIgnoreFile": true
   },
   "files": {
-    "includes": ["apps/**/*.ts", "apps/**/*.tsx", "packages/**/*.ts"]
+    "includes": ["apps/**/*.ts", "apps/**/*.tsx", "packages/**/*.ts", "e2e/**/*.ts", "*.ts"]
   },
   "formatter": {
     "enabled": false

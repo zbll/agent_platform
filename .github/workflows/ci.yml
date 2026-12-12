@@ -61,6 +61,17 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      # Tauri 的 build.rs 会校验 externalBin；先编译出被 gitignore 的 sidecar。
+      - name: Build sidecar
+        run: bun run --cwd apps/desktop prepare:sidecar
+
       - uses: dtolnay/rust-toolchain@master
         with:
           toolchain: 1.100.1
