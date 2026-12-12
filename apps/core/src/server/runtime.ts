@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
-import { HumanMessage, type BaseMessage } from "@langchain/core/messages";
-import { Command } from "@langchain/langgraph";
+import { HumanMessage, RemoveMessage, type BaseMessage } from "@langchain/core/messages";
+import { Command, REMOVE_ALL_MESSAGES } from "@langchain/langgraph";
 import type {
   ApprovalDecision,
   ChatItem,
@@ -190,6 +190,68 @@ export class AgentRuntime {
     this.db.query(`DELETE FROM checkpoints WHERE thread_id = ?`).run(sessionId);
     this.db.query(`DELETE FROM checkpoint_writes WHERE thread_id = ?`).run(sessionId);
     this.sessions.delete(sessionId);
+  }
+
+  /**
+   * 从某条消息处派生一个新会话（保留前 `keep` 条消息），源会话保持不变。
+   *
+   * 新会话复制源会话的消息前缀与工作区，作为独立分支继续对话；
+   * 源会话的 checkpoint 不删除、不修改。
+   *
+   * @param sessionId 源会话 id。
+   * @param keep 保留的消息条数（从 0 开始计，按序列化后的顺序）。
+   * @returns 新会话元数据。
+   * @throws 源会话不存在或仍在运行时抛错。
+   */
+  async forkSession(sessionId: string, keep: number): Promise<SessionMeta> {
+    const source = this.mustGet(sessionId);
+    if (this.running.has(sessionId)) throw new Error("会话正在运行，请先停止后再新建分支");
+    const gs = await this.graph.getState({ configurable: { thread_id: sessionId } });
+    const all = (gs.values.messages ?? []) as BaseMessage[];
+    const kept = all.slice(0, Math.max(0, Math.min(keep, all.length)));
+    const now = new Date().toISOString();
+    const meta: SessionMeta = {
+      id: randomUUID(),
+      title: source.title === DEFAULT_SESSION_TITLE ? DEFAULT_SESSION_TITLE : `${source.title}（分支）`,
+      createdAt: now,
+      lastActiveAt: now,
+      workspace: source.workspace,
+      contextCount: 0,
+    };
+    this.sessions.upsert(meta);
+    await this.graph.updateState(
+      { configurable: { thread_id: meta.id } },
+      { messages: kept, context: { workspace: source.workspace } },
+    );
+    return meta;
+  }
+
+  /**
+   * 截断会话上下文：只保留前 `keep` 条消息，之后的消息全部移除。
+   *
+   * 用于「回放 / 编辑」：从前端指定用户消息的位置清空后续对话，
+   * 再由下一次 invoke 重新生成。使用 REMOVE_ALL 哨兵整体重写消息通道，
+   * 不依赖旧消息是否已有 id。
+   *
+   * @param sessionId 会话 id。
+   * @param keep 保留的消息条数。
+   * @throws 会话不存在或仍在运行时抛错。
+   */
+  async truncateSession(sessionId: string, keep: number): Promise<void> {
+    this.mustGet(sessionId);
+    if (this.running.has(sessionId)) throw new Error("会话正在运行，请先停止后再回放");
+    const gs = await this.graph.getState({ configurable: { thread_id: sessionId } });
+    const all = (gs.values.messages ?? []) as BaseMessage[];
+    const from = Math.max(0, Math.min(keep, all.length));
+    // 先清空再写回保留的消息（哨兵之后的条目即最终列表）。
+    await this.graph.updateState(
+      { configurable: { thread_id: sessionId } },
+      {
+        messages: [new RemoveMessage({ id: REMOVE_ALL_MESSAGES }), ...all.slice(0, from)],
+        pendingCalls: undefined,
+        approved: undefined,
+      },
+    );
   }
 
   /**

@@ -21,8 +21,7 @@ export default function App() {
           sessions={agent.sessions}
           activeId={agent.activeId}
           conn={agent.conn}
-          theme={theme.preference}
-          onThemeChange={theme.setPreference}
+          sessionStatus={agent.sessionStatus}
           onNew={(workspace) => void agent.createSession(workspace)}
           onSwitch={(id) => void agent.switchSession(id)}
           onRename={(id, title) => void agent.renameSession(id, title)}
@@ -33,6 +32,7 @@ export default function App() {
         <ChatArea
           activeId={agent.activeId}
           messages={agent.messages}
+          liveItems={agent.liveItems}
           liveText={agent.liveText}
           tools={agent.tools}
           phase={agent.phase}
@@ -43,6 +43,9 @@ export default function App() {
           onCancel={() => void agent.cancelRun()}
           onDecide={(allows, always) => void agent.decide(allows, always)}
           onAnswer={(text) => void agent.answer(text)}
+          onBranch={(index) => void agent.branchAt(index)}
+          onReplay={(index) => void agent.replayAt(index)}
+          onEdit={(index, content) => void agent.editAt(index, content)}
           profiles={agent.profiles}
           activeProfile={agent.activeProfile}
           activeModel={agent.activeModel}
@@ -55,6 +58,8 @@ export default function App() {
         <SettingsDialog
           open={settingsOpen}
           onOpenChange={setSettingsOpen}
+          theme={theme.preference}
+          onThemeChange={theme.setPreference}
           getConfig={agent.getProviderConfig}
           saveProfiles={agent.saveProfiles}
           listModels={agent.listModels}

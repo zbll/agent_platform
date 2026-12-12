@@ -1,22 +1,20 @@
 import { useMemo, useState } from "react";
 import { Plus, Settings } from "lucide-react";
 import type { SessionMeta } from "@agent-platform/shared";
-import type { ConnectionState } from "@/hooks/useAgent";
-import type { ThemePreference } from "@/hooks/useTheme";
+import type { ConnectionState, SessionActivity } from "@/hooks/useAgent";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { DeleteSessionDialog } from "@/components/sidebar/DeleteSessionDialog";
 import { NewSessionDialog } from "@/components/sidebar/NewSessionDialog";
 import { SessionGroup } from "@/components/sidebar/SessionGroup";
 import { SessionRow } from "@/components/sidebar/SessionRow";
-import { ThemeMenu } from "@/components/sidebar/ThemeMenu";
 
 interface SidebarProps {
   sessions: SessionMeta[];
   activeId: string | null;
   conn: ConnectionState;
-  theme: ThemePreference;
-  onThemeChange: (theme: ThemePreference) => void;
+  /** 各会话的活动状态（运行中 / 等待审批）。 */
+  sessionStatus: Record<string, SessionActivity>;
   onNew: (workspace?: string) => void;
   onSwitch: (id: string) => void;
   onRename: (id: string, title: string) => void;
@@ -51,8 +49,7 @@ export function Sidebar({
   sessions,
   activeId,
   conn,
-  theme,
-  onThemeChange,
+  sessionStatus,
   onNew,
   onSwitch,
   onRename,
@@ -95,6 +92,7 @@ export function Sidebar({
       key={session.id}
       session={session}
       active={activeId === session.id}
+      activity={sessionStatus[session.id]}
       editing={editingId === session.id}
       editTitle={editTitle}
       onSwitch={onSwitch}
@@ -155,7 +153,6 @@ export function Sidebar({
         <span className="min-w-0 flex-1 truncate">
           {conn === "connected" ? "core 已连接" : conn === "connecting" ? "连接中…" : "连接断开，重试中…"}
         </span>
-        <ThemeMenu theme={theme} onChange={onThemeChange} />
         <Button
           variant="ghost"
           size="icon"

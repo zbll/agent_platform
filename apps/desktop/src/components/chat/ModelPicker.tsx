@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { ContextStats, ModelListResult, ProviderProfile } from "@agent-platform/shared";
 import { ContextMeter } from "@/components/ContextMeter";
 
@@ -65,7 +65,14 @@ export function ModelPicker({
   const provider = activeProfileObj?.provider;
   const baseUrl = activeProfileObj?.baseUrl;
 
+  // 上下文刷新回调随激活会话变化；用 ref 读取最新值，避免把会话切换带进模型列表的依赖。
+  const refreshContextRef = useRef(onRefreshContext);
+  useEffect(() => {
+    refreshContextRef.current = onRefreshContext;
+  }, [onRefreshContext]);
+
   // 当前生效配置档变化时，从它的 Base URL 拉一次模型列表。
+  // 只依赖配置维度：切换会话不会重新拉取模型列表。
   useEffect(() => {
     if (!provider) {
       setModels([]);
@@ -81,19 +88,20 @@ export function ModelPicker({
         setModelContexts(r.contextWindows ?? {});
         setModelsError(r.error ?? null);
         // 模型列表拉完后，core 已缓存 provider 返回的 context_window，刷新占用统计。
-        onRefreshContext();
+        refreshContextRef.current();
       })
       .catch((e) => alive && setModelsError((e as Error).message))
       .finally(() => alive && setModelsLoading(false));
     return () => {
       alive = false;
     };
-  }, [provider, baseUrl, activeProfile, configRevision, listModels, onRefreshContext]);
+  }, [provider, baseUrl, activeProfile, configRevision, listModels]);
 
-  // 配置档（模型）变化后上下文窗口可能变化，重拉一次占用统计。
+  // 配置档（模型/Key）变化后上下文窗口可能变化，重拉一次占用统计；
+  // 会话切换由 switchSession 自己取 context，不在这里重复请求。
   useEffect(() => {
-    onRefreshContext();
-  }, [configRevision, onRefreshContext]);
+    refreshContextRef.current();
+  }, [configRevision]);
 
   if (!activeProfile) return null;
 

@@ -72,6 +72,20 @@ describe("buildTimeline", () => {
     expect(timeline.map((i) => i.type)).toEqual(["tool", "message", "tool"]);
   });
 
+  test("不同轮的空正文工具调用不会合并成一组", () => {
+    const timeline = buildTimeline([
+      msg({ id: "a1", role: "assistant", toolCalls: [call("c1")] }),
+      msg({ id: "t1", role: "tool", toolCallId: "c1", content: "one" }),
+      // 第二轮 agent 只发工具调用、没有正文，仍应单独成组。
+      msg({ id: "a2", role: "assistant", toolCalls: [call("c2", "file_read")] }),
+      msg({ id: "t2", role: "tool", toolCallId: "c2", content: "two" }),
+    ]);
+
+    expect(timeline.map((i) => i.type)).toEqual(["tool", "tool"]);
+    expect(timeline[0]).toMatchObject({ type: "tool", call: { id: "c1" } });
+    expect(timeline[1]).toMatchObject({ type: "tool", call: { id: "c2" } });
+  });
+
   test("找不到对应调用的孤儿工具结果按普通消息展示", () => {
     const timeline = buildTimeline([
       msg({ id: "t1", role: "tool", toolCallId: "missing", content: "orphan" }),
@@ -79,6 +93,28 @@ describe("buildTimeline", () => {
 
     expect(timeline).toHaveLength(1);
     expect(timeline[0]).toMatchObject({ type: "message", message: { content: "orphan" } });
+  });
+
+  test("全部调用被实时日志接管时，空白 assistant 消息不渲染", () => {
+    const timeline = buildTimeline(
+      [msg({ id: "a1", role: "assistant", toolCalls: [call("c1")] })],
+      new Set(["c1"]),
+    );
+
+    expect(timeline).toEqual([]);
+  });
+
+  test("隐藏仍在实时日志中的调用，避免历史出现重复卡片", () => {
+    const timeline = buildTimeline(
+      [
+        msg({ id: "a1", role: "assistant", toolCalls: [call("c1"), call("c2", "file_read")] }),
+        msg({ id: "t1", role: "tool", toolCallId: "c1", content: "one" }),
+      ],
+      new Set(["c2"]),
+    );
+
+    expect(timeline).toHaveLength(1);
+    expect(timeline[0]).toMatchObject({ type: "tool", call: { id: "c1" } });
   });
 
   test("空会话返回空时间线", () => {

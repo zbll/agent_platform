@@ -1,6 +1,8 @@
 import { useEffect, useRef } from "react";
-import { MessageSquare, MoreHorizontal, Pencil, Pin, PinOff, Trash2 } from "lucide-react";
+import { Hourglass, Loader2, MessageSquare, MoreHorizontal, Pencil, Pin, PinOff, Trash2 } from "lucide-react";
 import type { SessionMeta } from "@agent-platform/shared";
+import type { SessionActivity } from "@/hooks/useAgent";
+import { formatFullTime, formatRelativeTime } from "@/lib/time";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -10,15 +12,11 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { cn } from "@/lib/utils";
 
-function fmtTime(iso: string): string {
-  const d = new Date(iso);
-  const pad = (n: number) => String(n).padStart(2, "0");
-  return `${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
-}
-
 interface SessionRowProps {
   session: SessionMeta;
   active: boolean;
+  /** 运行中 / 等待审批（用于在列表中标识"正在对话"的会话）。 */
+  activity?: SessionActivity;
   editing: boolean;
   editTitle: string;
   onSwitch: (id: string) => void;
@@ -36,6 +34,7 @@ interface SessionRowProps {
 export function SessionRow({
   session,
   active,
+  activity,
   editing,
   editTitle,
   onSwitch,
@@ -95,14 +94,33 @@ export function SessionRow({
         type="button"
         onClick={() => onSwitch(session.id)}
         className="min-w-0 flex-1 px-2 py-1.5 text-left text-sm"
-        title={session.title}
+        title={`${session.title}${activity ? `（${activity === "running" ? "运行中" : "等待审批"}）` : ""}`}
       >
-        <span className="flex items-center gap-2">
+        <span className="flex min-w-0 items-center gap-2">
           <MessageSquare className="size-3.5 shrink-0 text-muted-foreground" />
-          <span className="truncate">{session.title}</span>
+          <span className="min-w-0 flex-1 truncate">{session.title}</span>
+          {activity && (
+            <span
+              className={cn(
+                "shrink-0",
+                activity === "running" ? "text-sky-500" : "text-amber-500",
+              )}
+              title={activity === "running" ? "agent 运行中" : "等待你的审批或回答"}
+            >
+              {activity === "running" ? (
+                <Loader2 className="size-3.5 animate-spin" />
+              ) : (
+                <Hourglass className="size-3.5" />
+              )}
+            </span>
+          )}
         </span>
-        <span className="block truncate pl-6 text-[11px] text-muted-foreground">
-          {session.workspace ? session.workspace : fmtTime(session.lastActiveAt)}
+        <span
+          className="block truncate pl-6 text-[11px] text-muted-foreground"
+          title={[formatFullTime(session.lastActiveAt), session.workspace].filter(Boolean).join("\n")}
+        >
+          {formatRelativeTime(session.lastActiveAt)}
+          {session.workspace ? ` · ${session.workspace}` : ""}
         </span>
       </button>
       <div className="shrink-0 pr-1 opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100">
