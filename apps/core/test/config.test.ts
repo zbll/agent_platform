@@ -2,7 +2,7 @@ import { describe, expect, it } from "bun:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { loadConfig, readConfigFile, writeConfigFile } from "../src/config";
+import { loadConfig, readConfigFile, readProfiles, writeConfigFile } from "../src/config";
 import { AgentRuntime } from "../src/server/runtime";
 
 describe("配置文件", () => {
@@ -87,6 +87,22 @@ describe("配置文件", () => {
     expect(loadConfig({ AGENT_WS_TOKEN: "  abc  " }).wsToken).toBe("abc");
     expect(loadConfig({}).wsToken).toBeUndefined();
   });
+
+  it("配置档允许空模型名（新增后尚未选模型）", () => {
+    const file = {
+      model: { active: "new" },
+      providers: { new: { provider: "openai-compatible", base_url: "https://example.com" } },
+    };
+    const { profiles, active } = readProfiles(file);
+    expect(profiles).toHaveLength(1);
+    expect(profiles[0]).toMatchObject({
+      name: "new",
+      provider: "openai-compatible",
+      model: "",
+      baseUrl: "https://example.com",
+    });
+    expect(active).toBe("new");
+  });
 });
 
 describe("applyProfiles 热切换", () => {
@@ -126,6 +142,26 @@ describe("applyProfiles 热切换", () => {
         ),
       ).toThrow(/未知 provider/);
       expect(rt.cfgOf().provider).toBe("mock");
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("未显式传 configPath 时写回启动时使用的配置文件", async () => {
+    const { dir, path } = await tempConfig();
+    try {
+      const rt = new AgentRuntime(
+        { ...loadConfig(), provider: "mock" },
+        { dbPath: ":memory:", configPath: path },
+      );
+      try {
+        rt.applyProfiles({ profiles: [{ name: "n", provider: "mock", model: "" }], active: "n" });
+        const file = readConfigFile(path);
+        expect(file.providers?.n?.provider).toBe("mock");
+        expect(file.model?.active).toBe("n");
+      } finally {
+        rt.close();
+      }
     } finally {
       await rm(dir, { recursive: true, force: true });
     }

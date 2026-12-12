@@ -135,16 +135,17 @@ export function readProfiles(file: PersistedConfig): {
 } {
   const list: StoredProfile[] = [];
   for (const [name, p] of Object.entries(file.providers ?? {})) {
-    if (!p.provider || !p.model) continue;
+    // 新配置档可能尚未选择模型（model 为空串），只要求 provider 存在即可加载。
+    if (!p.provider) continue;
     list.push({
       name,
       provider: p.provider,
-      model: p.model,
+      model: p.model ?? "",
       baseUrl: p.base_url,
       encKey: p.api_key_enc,
     });
   }
-  if (list.length === 0 && file.model?.provider && file.model?.model) {
+  if (list.length === 0 && file.model?.provider) {
     // 旧配置迁移：把 [model] 变成 default 档。若旧 api_key_env 的值其实是密钥
     // （不是全大写环境变量名），加密迁移为 encKey，避免密钥丢失或明文残留。
     const legacy = file.model.api_key_env;
@@ -152,7 +153,7 @@ export function readProfiles(file: PersistedConfig): {
     list.push({
       name: "default",
       provider: file.model.provider,
-      model: file.model.model,
+      model: file.model.model ?? "",
       baseUrl: file.model.base_url,
       encKey,
     });

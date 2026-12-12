@@ -19,7 +19,7 @@ import { buildGraph, EXEMPT_TOOLS_KEY, TOKEN_SINK_KEY, TOOL_SINK_KEY } from "../
 import { computeContextStats } from "../context";
 import { createChatModel, hasProviderCredentials } from "../providers/factory";
 import { listAvailableModels } from "../providers/models";
-import { loadConfig, writeConfigFile, type AppConfig, type PersistedMcp, type PersistedMcpServer, type StoredProfile } from "../config";
+import { loadConfig, writeConfigFile, DEFAULT_CONFIG_PATH, type AppConfig, type PersistedMcp, type PersistedMcpServer, type StoredProfile } from "../config";
 import { decryptSecret, encryptSecret } from "../security/crypto";
 import { McpManager, type McpServerStatus } from "../mcp/manager";
 import { listToolInfo } from "../tools/registry";
@@ -44,6 +44,8 @@ export type Emit = (ev: ServerEvent) => void;
 export interface AgentRuntimeOptions {
   /** 覆盖 cfg.dbPath。测试传 ":memory:" 隔离。 */
   dbPath?: string;
+  /** 启动时使用的配置文件路径；设置页保存默认写回这里（默认 ~/.agent-platform/config.toml）。 */
+  configPath?: string;
   /** MCP server 配置（`config.toml` 的 `[mcp]` 段），异步连接并注册远端工具。 */
   mcp?: PersistedMcp;
   /** 已保存的配置档（`config.toml` 的 `[providers]` + `[model].active`，含加密 key）。 */
@@ -114,6 +116,8 @@ export class AgentRuntime {
   private mcpCfg: PersistedMcp = {};
   /** 已保存的 provider 配置档与当前激活档名。 */
   private profiles: StoredProfile[] = [];
+  /** 启动时的配置文件路径；设置页保存写回同一文件。 */
+  private readonly configPath: string;
   /** 各配置档解密后的 key（仅内存）。 */
   private profileKeys = new Map<string, string>();
   private activeName?: string;
@@ -122,6 +126,7 @@ export class AgentRuntime {
     private cfg: AppConfig,
     opts?: AgentRuntimeOptions,
   ) {
+    this.configPath = opts?.configPath ?? DEFAULT_CONFIG_PATH;
     this.db = openDatabase(opts?.dbPath ?? cfg.dbPath);
     this.sessions = new SessionStore(this.db);
     this.mcpCfg = opts?.mcp ?? {};
@@ -494,7 +499,7 @@ export class AgentRuntime {
     this.cfg = cfg;
     this.activeName = active.name;
     this.rebuildGraph();
-    writeConfigFile(cfg, opts?.configPath, this.mcpCfg, this.profiles, this.activeName);
+    writeConfigFile(cfg, opts?.configPath ?? this.configPath, this.mcpCfg, this.profiles, this.activeName);
     return this.configInfo();
   }
 
@@ -529,7 +534,7 @@ export class AgentRuntime {
     const statuses = await this.mcp.connectAll(servers);
     this.rebuildGraph(); // 工具无论增减都重建，保证绑定与注册表一致
     // 保存 MCP 时一并写回配置档与激活档，避免把 [providers]/active 从磁盘抹掉。
-    writeConfigFile(this.cfg, opts?.configPath, this.mcpCfg, this.profiles, this.activeName);
+    writeConfigFile(this.cfg, opts?.configPath ?? this.configPath, this.mcpCfg, this.profiles, this.activeName);
     return statuses;
   }
 

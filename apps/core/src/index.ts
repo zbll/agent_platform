@@ -23,7 +23,11 @@ export function main() {
   const cfgPath = process.env.AGENT_CONFIG_PATH ?? DEFAULT_CONFIG_PATH;
   const fileCfg = readConfigFile(cfgPath);
   const cfg = loadConfig(process.env, fileCfg);
-  const runtime = new AgentRuntime(cfg, { mcp: fileCfg.mcp, profiles: readProfiles(fileCfg) });
+  const runtime = new AgentRuntime(cfg, {
+    configPath: cfgPath,
+    mcp: fileCfg.mcp,
+    profiles: readProfiles(fileCfg),
+  });
   const server = startServer(cfg, runtime);
 
   // 让外部（如 smoke 脚本）能优雅退出。
