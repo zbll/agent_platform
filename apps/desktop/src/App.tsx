@@ -35,7 +35,9 @@ export default function App() {
         onAnswer={(text) => void agent.answer(text)}
         profiles={agent.profiles}
         activeProfile={agent.activeProfile}
-        onSwitchProfile={(name) => void agent.switchProfile(name)}
+        activeModel={agent.activeModel}
+        onSelectModel={(m) => void agent.selectModel(m)}
+        listModels={agent.listModels}
       />
       <SettingsDialog
         open={settingsOpen}

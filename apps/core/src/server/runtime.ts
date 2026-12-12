@@ -500,7 +500,8 @@ export class AgentRuntime {
     this.mcp.close();
     const statuses = await this.mcp.connectAll(servers);
     this.rebuildGraph(); // 工具无论增减都重建，保证绑定与注册表一致
-    writeConfigFile(this.cfg, opts?.configPath, this.mcpCfg);
+    // 保存 MCP 时一并写回配置档与激活档，避免把 [providers]/active 从磁盘抹掉。
+    writeConfigFile(this.cfg, opts?.configPath, this.mcpCfg, this.profiles, this.activeName);
     return statuses;
   }
 

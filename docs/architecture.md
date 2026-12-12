@@ -248,9 +248,10 @@ graph TB
   - **已实现** `[model]` 段：provider / model / base_url / api_key_env（key 永不落盘），
     可经前端设置页（`config.get`/`config.set`/`config.check`）保存并即时生效；
     优先级 环境变量 > 配置文件 > 默认值。mcp servers / 默认工作区 待办。
-  - **多套配置档**：`[providers.<name>]` 存多套 provider/model/base_url/api_key_env，`[model].active`
-    指定当前激活档；设置页可增删改并保存（`config.saveProfiles`），聊天输入框右下角可快速切换
-    （`config.activate`，即时重建图）。旧配置（仅 `[model]`）自动迁移为名为 `default` 的单档。
+  - **多套配置档**：`[providers.<name>]` 存多套 provider/base_url/api_key_env 与 model，`[model].active`
+    指定当前激活档。设置页（左右分栏）以列表增删改并「设为生效」（`config.saveProfiles`/`config.activate`）；
+    **模型名不在设置页配置**，改在聊天输入框右下角从当前档 Base URL 拉取并选择（`models.list` 拉列表，
+    `config.saveProfiles` 写回当前档 model 并即时重建图）。旧配置（仅 `[model]`）自动迁移为名为 `default` 的单档。
 - **会话**：`~/.agent-platform/sessions/*.db`（bun:sqlite）。
   - langgraph checkpoint 表：**自实现 `BunSqliteCheckpointer`**（实测官方方案不可用，见 §2.2）。
   - 会话索引表（id、标题、created_at、last_active、workspace、消息预览），供左侧会话列表。

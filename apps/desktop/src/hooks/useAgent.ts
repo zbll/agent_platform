@@ -433,6 +433,22 @@ export function useAgent() {
     }
   }, []);
 
+  /** 给当前生效的配置档设置模型名（聊天输入框右下角选择模型）。 */
+  const selectModel = useCallback(
+    async (model: string) => {
+      const client = clientRef.current;
+      if (!client || !state.activeProfile) return;
+      const next = state.profiles.map((p) => (p.name === state.activeProfile ? { ...p, model } : p));
+      try {
+        const c = await client.saveProfiles({ profiles: next, active: state.activeProfile });
+        dispatch({ type: "config", profiles: c.profiles ?? [], activeProfile: c.activeName ?? null, activeModel: c.model });
+      } catch (err) {
+        dispatch({ type: "error", error: err instanceof Error ? err.message : String(err) });
+      }
+    },
+    [state.profiles, state.activeProfile],
+  );
+
   /** 保存整套配置档并激活指定档（设置页）。 */
   const saveProfiles = useCallback(
     async (input: {
@@ -481,6 +497,7 @@ export function useAgent() {
     checkProviderConfig,
     listModels,
     switchProfile,
+    selectModel,
     saveProfiles,
     getMcpServers,
     saveMcpServers,

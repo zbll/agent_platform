@@ -98,7 +98,7 @@ const mcpRowFromInfo = (s: McpServerInfo): McpRow => ({
 
 /** 设置页：左侧大类（模型 / MCP 服务），右侧对应内容。 */
 export function SettingsDialog(props: SettingsDialogProps) {
-  const { open, onOpenChange, getConfig, saveProfiles, checkConfig, listModels, getMcp, saveMcp } = props;
+  const { open, onOpenChange, getConfig, saveProfiles, checkConfig, getMcp, saveMcp } = props;
   const [tab, setTab] = useState<Tab>("model");
   const [profiles, setProfiles] = useState<ProfileRow[]>([]);
   const [activeName, setActiveName] = useState<string | null>(null);
@@ -110,28 +110,6 @@ export function SettingsDialog(props: SettingsDialogProps) {
   // 二级编辑弹窗
   const [profileEdit, setProfileEdit] = useState<{ index: number; draft: ProfileRow; apiKey: string } | null>(null);
   const [mcpEdit, setMcpEdit] = useState<{ key: string; isNew: boolean; draft: McpDraft } | null>(null);
-  const [models, setModels] = useState<string[]>([]);
-  const [modelsLoading, setModelsLoading] = useState(false);
-  const [modelsError, setModelsError] = useState<string | null>(null);
-
-  const fetchModels = async (p: string, b: string, key: string, envName: string) => {
-    setModelsLoading(true);
-    setModelsError(null);
-    try {
-      const r = await listModels({
-        provider: p,
-        baseUrl: b.trim() || undefined,
-        apiKey: key || undefined,
-        apiKeyEnvName: envName.trim() || undefined,
-      });
-      setModels(r.models);
-      setModelsError(r.error ?? null);
-    } catch (e) {
-      setModelsError((e as Error).message);
-    } finally {
-      setModelsLoading(false);
-    }
-  };
 
   // 打开时载入配置档与 MCP 服务
   useEffect(() => {
@@ -202,9 +180,8 @@ export function SettingsDialog(props: SettingsDialogProps) {
     const draft: ProfileRow =
       index >= 0
         ? { ...profiles[index] }
-        : { name: `配置${profiles.length + 1}`, provider: "mock", model: "mock-default", baseUrl: "", apiKeyEnvName: "AGENT_API_KEY" };
+        : { name: `配置${profiles.length + 1}`, provider: "mock", model: "", baseUrl: "", apiKeyEnvName: "AGENT_API_KEY" };
     setProfileEdit({ index, draft, apiKey: "" });
-    void fetchModels(draft.provider, draft.baseUrl, "", draft.apiKeyEnvName);
   };
 
   const patchDraft = (patch: Partial<ProfileRow>) =>
@@ -215,7 +192,6 @@ export function SettingsDialog(props: SettingsDialogProps) {
     const { index, draft, apiKey } = profileEdit;
     const name = draft.name.trim();
     if (!name) return setNotice({ kind: "err", text: "配置档名称不能为空" });
-    if (!draft.model.trim()) return setNotice({ kind: "err", text: "模型名不能为空" });
     if (profiles.some((p, i) => i !== index && p.name.trim() === name)) {
       return setNotice({ kind: "err", text: `配置档名称重复：${name}` });
     }
@@ -370,7 +346,7 @@ export function SettingsDialog(props: SettingsDialogProps) {
     <button
       onClick={() => setTab(t)}
       className={cn(
-        "flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-sm",
+        "flex w-full items-center gap-2 whitespace-nowrap rounded-md px-2.5 py-1.5 text-left text-sm",
         tab === t ? "bg-accent font-medium" : "text-muted-foreground hover:bg-accent/50",
       )}
     >
@@ -389,7 +365,7 @@ export function SettingsDialog(props: SettingsDialogProps) {
           </DialogHeader>
 
           <div className="flex min-h-[340px] gap-3">
-            <nav className="w-28 shrink-0 space-y-1 border-r pr-2">
+            <nav className="w-32 shrink-0 space-y-1 border-r pr-2">
               {navItem("model", "模型", <Cpu className="size-3.5" />)}
               {navItem("mcp", "MCP 服务", <Plug className="size-3.5" />)}
             </nav>
@@ -422,9 +398,15 @@ export function SettingsDialog(props: SettingsDialogProps) {
                             设为生效
                           </Button>
                         )}
-                        <Button size="sm" variant="secondary" onClick={() => openProfileEdit(i)} disabled={busy}>
+                        <Button
+                          size="icon-sm"
+                          variant="secondary"
+                          onClick={() => openProfileEdit(i)}
+                          disabled={busy}
+                          aria-label="设置"
+                          title="设置"
+                        >
                           <Pencil />
-                          设置
                         </Button>
                       </div>
                     );
@@ -450,9 +432,15 @@ export function SettingsDialog(props: SettingsDialogProps) {
                           <Button size="sm" variant="outline" onClick={() => void toggleMcp(r.key)} disabled={busy}>
                             {r.enabled ? "停用" : "启用"}
                           </Button>
-                          <Button size="sm" variant="secondary" onClick={() => openMcpEdit(r.key)} disabled={busy}>
+                          <Button
+                            size="icon-sm"
+                            variant="secondary"
+                            onClick={() => openMcpEdit(r.key)}
+                            disabled={busy}
+                            aria-label="编辑"
+                            title="编辑"
+                          >
                             <Pencil />
-                            编辑
                           </Button>
                         </div>
                       </div>
@@ -504,10 +492,7 @@ export function SettingsDialog(props: SettingsDialogProps) {
                 <span className="text-xs text-muted-foreground">Provider</span>
                 <select
                   value={profileEdit.draft.provider}
-                  onChange={(e) => {
-                    patchDraft({ provider: e.target.value });
-                    void fetchModels(e.target.value, profileEdit.draft.baseUrl, profileEdit.apiKey, profileEdit.draft.apiKeyEnvName);
-                  }}
+                  onChange={(e) => patchDraft({ provider: e.target.value })}
                   className={cn(field, "w-full cursor-pointer")}
                 >
                   {PROVIDERS.map((p) => (
@@ -520,35 +505,7 @@ export function SettingsDialog(props: SettingsDialogProps) {
                   {PROVIDERS.find((p) => p.value === profileEdit.draft.provider)?.hint}
                 </span>
               </label>
-              <label className="block space-y-1">
-                <span className="text-xs text-muted-foreground">模型名（可选列表或手输）</span>
-                <div className="flex gap-2">
-                  <Input
-                    list="model-options"
-                    value={profileEdit.draft.model}
-                    onChange={(e) => patchDraft({ model: e.target.value })}
-                    className="flex-1"
-                    placeholder="如 deepseek-chat / mock-default"
-                  />
-                  <datalist id="model-options">
-                    {models.map((m) => (
-                      <option key={m} value={m} />
-                    ))}
-                  </datalist>
-                  <Button
-                    variant="outline"
-                    onClick={() => void fetchModels(profileEdit.draft.provider, profileEdit.draft.baseUrl, profileEdit.apiKey, profileEdit.draft.apiKeyEnvName)}
-                    disabled={modelsLoading || busy}
-                  >
-                    {modelsLoading ? "获取中…" : "获取模型"}
-                  </Button>
-                </div>
-                {modelsError ? (
-                  <span className="block text-[11px] text-amber-600">无法获取模型列表：{modelsError}（可手动输入）</span>
-                ) : models.length > 0 ? (
-                  <span className="block text-[11px] text-muted-foreground">共 {models.length} 个可选模型</span>
-                ) : null}
-              </label>
+              <p className="text-[11px] text-muted-foreground">模型名不在此配置：保存后在聊天输入框右下角展开选择。</p>
               <label className="block space-y-1">
                 <span className="text-xs text-muted-foreground">Base URL（OpenAI 兼容 / Ollama 可填）</span>
                 <Input value={profileEdit.draft.baseUrl} onChange={(e) => patchDraft({ baseUrl: e.target.value })} placeholder="如 https://api.deepseek.com" />

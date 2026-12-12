@@ -22,13 +22,22 @@ interface ChatAreaProps {
   onCancel: () => void;
   onDecide: (allows: string[], always: string[]) => void;
   onAnswer: (text: string) => void;
-  /** 可切换的模型配置档（输入框右下角快速切换）。 */
+  /** 配置档（用于取当前生效档的 Base URL 来拉模型）。 */
   profiles: ProviderProfile[];
   activeProfile: string | null;
-  onSwitchProfile: (name: string) => void;
+  activeModel: string | null;
+  /** 选中模型后写回当前生效档。 */
+  onSelectModel: (model: string) => void;
+  /** 从 Base URL 拉取模型列表。 */
+  listModels: (params: {
+    provider: string;
+    baseUrl?: string;
+    apiKeyEnvName?: string;
+    apiKey?: string;
+  }) => Promise<{ models: string[]; error?: string }>;
 }
 
-/** 主聊天区：消息列表 + 流式打字 + 工具日志 + 输入框 + 审批/澄清抽屉。 */
+/** 主聊天区：消息列表 + 流式打字 + 工具日志 + 输入框（右下角模型选择）+ 审批/澄清抽屉。 */
 export function ChatArea(props: ChatAreaProps) {
   const {
     activeId,
@@ -44,16 +53,48 @@ export function ChatArea(props: ChatAreaProps) {
     onAnswer,
     profiles,
     activeProfile,
-    onSwitchProfile,
+    activeModel,
+    onSelectModel,
+    listModels,
   } = props;
   const [text, setText] = useState("");
+  const [models, setModels] = useState<string[]>([]);
+  const [modelsLoading, setModelsLoading] = useState(false);
+  const [modelsError, setModelsError] = useState<string | null>(null);
   const listRef = useRef<HTMLDivElement>(null);
+
+  const activeProfileObj = profiles.find((p) => p.name === activeProfile);
 
   // 新内容/流式追加时滚动到底部
   useEffect(() => {
     const el = listRef.current;
     if (el) el.scrollTop = el.scrollHeight;
   }, [messages, liveText, tools]);
+
+  // 当前生效配置档变化时，从它的 Base URL 拉一次模型列表
+  const provider = activeProfileObj?.provider;
+  const baseUrl = activeProfileObj?.baseUrl;
+  const apiKeyEnvName = activeProfileObj?.apiKeyEnvName;
+  useEffect(() => {
+    if (!provider) {
+      setModels([]);
+      return;
+    }
+    let alive = true;
+    setModelsLoading(true);
+    setModelsError(null);
+    listModels({ provider, baseUrl, apiKeyEnvName })
+      .then((r) => {
+        if (!alive) return;
+        setModels(r.models);
+        setModelsError(r.error ?? null);
+      })
+      .catch((e) => alive && setModelsError((e as Error).message))
+      .finally(() => alive && setModelsLoading(false));
+    return () => {
+      alive = false;
+    };
+  }, [provider, baseUrl, apiKeyEnvName, listModels]);
 
   const handleSend = () => {
     const t = text.trim();
@@ -79,6 +120,9 @@ export function ChatArea(props: ChatAreaProps) {
       </div>
     );
   }
+
+  // 下拉候选：当前模型优先（即使不在列表里也保留），再拼已拉取的模型。
+  const modelOptions = Array.from(new Set([...(activeModel ? [activeModel] : []), ...models]));
 
   return (
     <div className="flex min-w-0 flex-1 flex-col">
@@ -124,19 +168,31 @@ export function ChatArea(props: ChatAreaProps) {
             </Button>
           )}
         </div>
-        {profiles.length > 0 && (
-          <div className="mt-1.5 flex justify-end">
+        {activeProfile && (
+          <div className="mt-1.5 flex items-center justify-end gap-1.5">
+            <span className="text-[11px] text-muted-foreground" title="当前生效配置档">
+              {activeProfile}
+            </span>
+            {modelsLoading && <span className="text-[11px] text-muted-foreground">获取模型中…</span>}
+            {modelsError && !modelsLoading && (
+              <span className="text-[11px] text-amber-600" title={modelsError}>
+                模型获取失败
+              </span>
+            )}
             <select
-              value={activeProfile ?? ""}
-              onChange={(e) => onSwitchProfile(e.target.value)}
-              disabled={running}
-              aria-label="切换模型"
-              title="切换模型配置档"
-              className="h-6 rounded border border-input bg-background px-1.5 text-[11px] text-muted-foreground outline-none hover:text-foreground disabled:opacity-50"
+              value={activeModel ?? ""}
+              onChange={(e) => {
+                if (e.target.value) onSelectModel(e.target.value);
+              }}
+              disabled={running || modelsLoading}
+              aria-label="选择模型"
+              title="选择模型（从 Base URL 拉取）"
+              className="h-6 max-w-[240px] rounded border border-input bg-background px-1.5 text-[11px] text-muted-foreground outline-none hover:text-foreground disabled:opacity-50"
             >
-              {profiles.map((p) => (
-                <option key={p.name} value={p.name}>
-                  {p.name} · {p.model}
+              {!activeModel && <option value="">选择模型</option>}
+              {modelOptions.map((m) => (
+                <option key={m} value={m}>
+                  {m}
                 </option>
               ))}
             </select>
