@@ -168,9 +168,9 @@ bundled runtime or an absolute path.
 
 ## Feedback
 
-- Issues, suggestions, and pull requests are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md) for setup and commit conventions.
+- Issues, suggestions, and pull requests are welcome. See [CONTRIBUTING.en.md](CONTRIBUTING.en.md) for setup and commit conventions.
 - Changes: [CHANGELOG.md](CHANGELOG.md).
-- Security reports: follow [SECURITY.md](SECURITY.md); do not open a public issue.
+- Security reports: follow [SECURITY.en.md](SECURITY.en.md); do not open a public issue.
 
 ## Disclaimer
 
