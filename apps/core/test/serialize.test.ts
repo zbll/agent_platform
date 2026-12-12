@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import { AIMessage, HumanMessage, ToolMessage } from "@langchain/core/messages";
-import { serializeMessage } from "../src/server/runtime";
+import { serializeMessage } from "../src/server/serialize";
 
 describe("消息序列化", () => {
   it("tool 消息带 toolCallId，assistant 的 tool_calls 转成 argsText", () => {

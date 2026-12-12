@@ -1,7 +1,6 @@
 import { randomUUID } from "node:crypto";
-import { AIMessage, HumanMessage, ToolMessage, type BaseMessage } from "@langchain/core/messages";
+import { HumanMessage, type BaseMessage } from "@langchain/core/messages";
 import { Command } from "@langchain/langgraph";
-import type { BaseChatModel } from "@langchain/core/language_models/chat_models";
 import type {
   ApprovalDecision,
   ChatItem,
@@ -18,15 +17,22 @@ import type {
 
 import { buildGraph, EXEMPT_TOOLS_KEY, TOKEN_SINK_KEY, TOOL_SINK_KEY } from "../agent/graph";
 import { computeContextStats } from "../context";
-import { createChatModel, hasProviderCredentials } from "../providers/factory";
-import { listAvailableModels } from "../providers/models";
-import { loadConfig, writeConfigFile, DEFAULT_CONFIG_PATH, type AppConfig, type PersistedMcp, type PersistedMcpServer, type StoredProfile } from "../config";
-import { decryptSecret, encryptSecret } from "../security/crypto";
-import { McpManager, type McpServerStatus } from "../mcp/manager";
+import { createChatModel } from "../providers/factory";
+import {
+  loadConfig,
+  type AppConfig,
+  type PersistedMcp,
+  type PersistedMcpServer,
+  type StoredProfile,
+} from "../config";
 import { listToolInfo } from "../tools/registry";
+import type { McpServerStatus } from "../mcp/manager";
 import { BunSqliteCheckpointer } from "../store/checkpointer";
 import { openDatabase } from "../store/db";
 import { SessionStore } from "../store/sessions";
+import { ConfigService } from "./configService";
+import { McpService } from "./mcpService";
+import { messageText, serializeMessage } from "./serialize";
 import type { Database } from "bun:sqlite";
 
 /** 图 stream 产出的 __interrupt__ 载荷（值格式由 langgraph 序列化）。 */
@@ -53,36 +59,6 @@ export interface AgentRuntimeOptions {
   profiles?: { profiles: StoredProfile[]; active?: string };
 }
 
-/**
- * 把 langchain BaseMessage 序列化为对外 ChatItem。
- *
- * - `Human`→user、`AI`→assistant、其余→tool（system 预留）；
- * - 非字符串 content 会 JSON 序列化（多模态/结构化内容兜底）；
- * - AI 消息携带的 tool_calls 转成 `toolCalls` 数组（id/name/argsText）。
- *
- * @param m 任意 BaseMessage（langchain 内部形态）。
- * @returns 前端可直接渲染的对外形态。
- */
-export function serializeMessage(m: BaseMessage): ChatItem {
-  const role = m instanceof HumanMessage ? "user" : m instanceof AIMessage ? "assistant" : "tool";
-  const content = typeof m.content === "string" ? m.content : JSON.stringify(m.content);
-  const item: ChatItem = { role, content };
-  if (m instanceof AIMessage && m.tool_calls?.length) {
-    item.toolCalls = m.tool_calls.map((c) => ({
-      id: c.id ?? "",
-      name: c.name,
-      argsText: JSON.stringify(c.args),
-    }));
-  }
-  if (m instanceof ToolMessage) {
-    // 前端用 toolCallId 把工具结果与 assistant 消息里的 tool_calls 配对成一张卡片。
-    item.toolCallId = m.tool_call_id;
-  }
-  const ts = m.additional_kwargs?.ts;
-  if (typeof ts === "string") item.ts = ts;
-  return item;
-}
-
 /** 会话默认标题（首条消息后会被替换为真实内容）。 */
 const DEFAULT_SESSION_TITLE = "新会话";
 
@@ -94,6 +70,8 @@ const DEFAULT_SESSION_TITLE = "新会话";
  * - **不依赖任何传输层**——WS 服务、冒烟脚本、未来 CLI 都通过
  *   `invoke`/`resume` + 事件回调使用它；换传输只需换调用方。
  * - 运行中会话用 `AbortController` 跟踪，`cancel` 中止对应运行。
+ * - 配置档 / MCP / 模型窗口缓存拆在 `profileStore` / `mcpService` /
+ *   `modelContextCache`，本类保留会话与运行门面。
  *
  * @example
  * ```ts
@@ -111,64 +89,36 @@ export class AgentRuntime {
   private readonly running = new Map<string, AbortController>();
   /** 会话级免审批：sessionId → 已放行的工具名集合（进程内内存，重启即失效）。 */
   private readonly exemptions = new Map<string, Set<string>>();
-  /** MCP 客户端管理器（v1：stdio 拉平远端工具进注册表）。 */
-  private readonly mcp = new McpManager();
-  /** 当前生效的 MCP server 配置（持久化 / 设置页回填用）。 */
-  private mcpCfg: PersistedMcp = {};
-  /** 已保存的 provider 配置档与当前激活档名。 */
-  private profiles: StoredProfile[] = [];
-  /** 启动时的配置文件路径；设置页保存写回同一文件。 */
-  private readonly configPath: string;
-  /** 各配置档解密后的 key（仅内存）。 */
-  private profileKeys = new Map<string, string>();
-  /** provider 在 `/models` 里返回的上下文窗口缓存（provider|baseUrl|model → token 数）。 */
-  private readonly modelContexts = new Map<string, number>();
-  private activeName?: string;
+  /** 运行配置（配置档 / Key / 模型 / 上下文窗口缓存）。 */
+  private readonly config: ConfigService;
+  /** MCP 连接与配置。 */
+  private readonly mcp: McpService;
 
   constructor(
-    private cfg: AppConfig,
+    cfg: AppConfig,
     opts?: AgentRuntimeOptions,
   ) {
-    this.configPath = opts?.configPath ?? DEFAULT_CONFIG_PATH;
     this.db = openDatabase(opts?.dbPath ?? cfg.dbPath);
     this.sessions = new SessionStore(this.db);
-    this.mcpCfg = opts?.mcp ?? {};
-    // 初始化配置档：来自 config.toml 的 [providers]；否则用当前 cfg 兜一个 default 档。
-    const init = opts?.profiles;
-    if (init?.profiles?.length) {
-      this.profiles = init.profiles;
-      this.activeName = init.active ?? init.profiles[0]!.name;
-    } else {
-      this.profiles = [profileFromCfg(this.cfg)];
-      this.activeName = this.profiles[0]!.name;
-    }
-    // 解密各档 key 到内存，并把当前激活档的 key 注入 cfg。
-    for (const p of this.profiles) {
-      if (p.encKey) {
-        try {
-          this.profileKeys.set(p.name, decryptSecret(p.encKey));
-        } catch {
-          // 主密钥不匹配/损坏：该档视为未配置 key
-        }
-      }
-    }
-    this.cfg = { ...this.cfg, apiKey: this.profileKeys.get(this.activeName ?? "") };
+    this.config = new ConfigService(cfg, opts?.profiles, {
+      configPath: opts?.configPath,
+      getMcp: () => ({ servers: this.mcp.cfg }),
+      onChanged: () => this.rebuildGraph(),
+    });
+    this.mcp = new McpService(() => this.rebuildGraph());
     this.rebuildGraph();
     // MCP 工具注册后需要重建图才会绑定给模型；失败不影响服务启动。
-    const servers = opts?.mcp?.servers;
-    if (servers && Object.keys(servers).length > 0) {
-      void this.mcp
-        .connectAll(servers)
-        .then(() => {
-          if (this.mcp.registeredToolNames().length > 0) this.rebuildGraph();
-        })
-        .catch(() => undefined);
-    }
+    void this.mcp.connectIfNeeded(opts?.mcp?.servers);
+  }
+
+  /** 当前运行配置（由 ConfigService 持有）。 */
+  private get cfg(): AppConfig {
+    return this.config.current;
   }
 
   /** 用当前 cfg 重建模型与编译图（checkpointer 不变，会话保留）。 */
   private rebuildGraph(): void {
-    const model = createChatModel(this.cfg);
+    const model = createChatModel(this.config.current);
     this.graph = buildGraph(model, new BunSqliteCheckpointer(this.db));
   }
 
@@ -260,9 +210,7 @@ export class AgentRuntime {
     const gs = await this.graph.getState({ configurable: { thread_id: sessionId } });
     const messages = (gs.values.messages ?? []) as BaseMessage[];
     // 模型列表若返回过 context_window 就直接用，否则按模型名推断。
-    const contextWindow = this.modelContexts.get(
-      this.modelKey(this.cfg.provider, this.cfg.baseUrl, this.cfg.model),
-    );
+    const contextWindow = this.config.contextWindow();
     return computeContextStats({
       sessionId,
       model: this.cfg.model,
@@ -425,31 +373,17 @@ export class AgentRuntime {
 
   /** 当前运行配置（冒烟脚本/自检用）。 */
   cfgOf(): AppConfig {
-    return this.cfg;
+    return this.config.current;
   }
 
   /** 设置页展示用：当前 provider 配置（不含 key 值）+ 全部配置档。 */
   configInfo(): ProviderConfig {
-    return {
-      provider: this.cfg.provider,
-      model: this.cfg.model,
-      baseUrl: this.cfg.baseUrl,
-      keySet: Boolean(this.cfg.apiKey),
-      activeName: this.activeName,
-      profiles: this.profiles.map((p) => ({
-        name: p.name,
-        provider: p.provider,
-        model: p.model,
-        baseUrl: p.baseUrl,
-        hasKey: Boolean(this.profileKeys.get(p.name)),
-      })),
-    };
+    return this.config.info();
   }
 
   /** 检查当前 provider 凭据是否就绪（mock/ollama 恒可用）。 */
   configCheck(): { ok: boolean; message: string } {
-    if (hasProviderCredentials(this.cfg)) return { ok: true, message: "凭据已就绪" };
-    return { ok: false, message: "缺少 API Key（请在该配置档填入）" };
+    return this.config.check();
   }
 
   /** 从 provider 的 Base URL 拉取可用模型列表（优先用显式传入的 key，否则用该档已保存的 key）。 */
@@ -459,23 +393,7 @@ export class AgentRuntime {
     profileName?: string;
     apiKey?: string;
   }): Promise<ModelListResult> {
-    const apiKey =
-      params.apiKey ?? (params.profileName ? this.profileKeys.get(params.profileName) : undefined);
-    const result = await listAvailableModels({
-      provider: params.provider,
-      baseUrl: params.baseUrl,
-      apiKey,
-    });
-    // 缓存 provider 返回的上下文窗口，供 context.get 使用。
-    for (const [id, window] of Object.entries(result.contextWindows ?? {})) {
-      this.modelContexts.set(this.modelKey(params.provider, params.baseUrl, id), window);
-    }
-    return result;
-  }
-
-  /** 上下文窗口缓存的键：provider + baseUrl + model。 */
-  private modelKey(provider: string, baseUrl: string | undefined, model: string): string {
-    return `${provider}|${(baseUrl ?? "").replace(/\/+$/, "")}|${model}`;
+    return this.config.listModels(params);
   }
 
   /**
@@ -489,55 +407,12 @@ export class AgentRuntime {
     if (this.running.size > 0) {
       throw new Error("有任务正在运行，请完成或取消后再切换模型");
     }
-    if (input.profiles.length === 0) throw new Error("至少需要一个配置档");
-    const active = input.profiles.find((p) => p.name === input.active);
-    if (!active) throw new Error(`配置档不存在: ${input.active}`);
-
-    // 合并 key：本次传入的 keys 覆盖；未传的沿用内存里已有的 key。
-    const nextKeys = new Map<string, string>();
-    const stored: StoredProfile[] = input.profiles.map((p) => {
-      const incoming = input.keys?.[p.name];
-      const key = incoming !== undefined && incoming !== "" ? incoming : this.profileKeys.get(p.name);
-      if (key) nextKeys.set(p.name, key);
-      return {
-        name: p.name,
-        provider: p.provider,
-        model: p.model,
-        baseUrl: p.baseUrl,
-        encKey: key ? encryptSecret(key) : undefined,
-      };
-    });
-    this.profileKeys = nextKeys;
-    this.profiles = stored;
-
-    const cfg: AppConfig = {
-      ...this.cfg,
-      provider: active.provider,
-      model: active.model,
-      baseUrl: active.baseUrl,
-      apiKey: this.profileKeys.get(active.name),
-    };
-    createChatModel(cfg); // 非法 provider 在此抛错，不会落盘
-    this.cfg = cfg;
-    this.activeName = active.name;
-    this.rebuildGraph();
-    writeConfigFile(cfg, opts?.configPath ?? this.configPath, this.mcpCfg, this.profiles, this.activeName);
-    return this.configInfo();
+    return this.config.apply(input, opts?.configPath);
   }
 
   /** 切换到某个已保存的配置档（即时生效）。 */
   activateProfile(name: string, opts?: { configPath?: string }): ProviderConfig {
-    if (!this.profiles.some((p) => p.name === name)) {
-      throw new Error(`配置档不存在: ${name}`);
-    }
-    const profiles: ProviderProfile[] = this.profiles.map((p) => ({
-      name: p.name,
-      provider: p.provider,
-      model: p.model,
-      baseUrl: p.baseUrl,
-      hasKey: Boolean(this.profileKeys.get(p.name)),
-    }));
-    return this.applyProfiles({ profiles, active: name }, opts);
+    return this.config.activate(name, opts?.configPath);
   }
 
   /**
@@ -548,15 +423,9 @@ export class AgentRuntime {
     servers: Record<string, PersistedMcpServer>,
     opts?: { configPath?: string },
   ): Promise<McpServerStatus[]> {
-    if (this.running.size > 0) {
-      throw new Error("有任务正在运行，请完成或取消后再调整 MCP 服务");
-    }
-    this.mcpCfg = { servers };
-    this.mcp.close();
-    const statuses = await this.mcp.connectAll(servers);
-    this.rebuildGraph(); // 工具无论增减都重建，保证绑定与注册表一致
+    const statuses = await this.mcp.apply(servers, this.running.size > 0);
     // 保存 MCP 时一并写回配置档与激活档，避免把 [providers]/active 从磁盘抹掉。
-    writeConfigFile(this.cfg, opts?.configPath ?? this.configPath, this.mcpCfg, this.profiles, this.activeName);
+    this.config.persist(opts?.configPath);
     return statuses;
   }
 
@@ -567,34 +436,12 @@ export class AgentRuntime {
 
   /** MCP server 连接状态（`mcp.list` 的数据源）。 */
   mcpList(): McpServerStatus[] {
-    return this.mcp.statuses();
+    return this.mcp.list();
   }
 }
 
 function isAbortError(err: unknown): boolean {
   return err instanceof Error && err.name === "AbortError";
-}
-
-/** 把一条消息压成用于 token 估算的文本（角色 + 内容 + 工具调用/结果 id）。 */
-function messageText(m: BaseMessage): string {
-  const role = m instanceof HumanMessage ? "user" : m instanceof AIMessage ? "assistant" : "tool";
-  const content = typeof m.content === "string" ? m.content : JSON.stringify(m.content);
-  const calls =
-    m instanceof AIMessage && m.tool_calls?.length
-      ? ` tool_calls=${JSON.stringify(m.tool_calls)}`
-      : "";
-  const toolId = m instanceof ToolMessage ? ` tool_call_id=${m.tool_call_id}` : "";
-  return `${role}: ${content}${calls}${toolId}`;
-}
-
-/** 用当前 cfg 兜一个名为 `default` 的配置档（无持久化配置档时）。 */
-function profileFromCfg(cfg: AppConfig): StoredProfile {
-  return {
-    name: "default",
-    provider: cfg.provider,
-    model: cfg.model,
-    baseUrl: cfg.baseUrl,
-  };
 }
 
 export { loadConfig };

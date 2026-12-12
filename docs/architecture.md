@@ -313,7 +313,7 @@ agent_platform/
 │   │   │   ├── security/      # API Key 加密（AES-GCM，本地主密钥）
 │   │   │   ├── mcp/           # MCP 客户端
 │   │   │   ├── store/         # BunSqliteCheckpointer + 会话索引
-│   │   │   └── server/        # WS 服务、运行时、事件推送
+│   │   │   └── server/        # WS 服务、运行时、配置/MCP/上下文服务
 │   │   ├── test/              # bun:test 单测 + 图集成测试
 │   │   └── package.json
 │   └── desktop/               # Tauri 壳

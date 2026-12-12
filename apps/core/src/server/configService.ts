@@ -1,0 +1,106 @@
+import type { ModelListResult, ProviderConfig, ProviderProfile } from "@agent-platform/shared";
+import {
+  writeConfigFile,
+  DEFAULT_CONFIG_PATH,
+  type AppConfig,
+  type PersistedMcp,
+} from "../config";
+import { hasProviderCredentials } from "../providers/factory";
+import { listAvailableModels } from "../providers/models";
+import { ModelContextCache } from "./modelContextCache";
+import { ProfileStore, type ProfileInit } from "./profileStore";
+
+export interface ConfigServiceOptions {
+  /** 配置文件路径；设置页保存写回这里。 */
+  configPath?: string;
+  /** 当前 MCP 配置（写回 config.toml 时保持不丢）。 */
+  getMcp: () => PersistedMcp;
+  /** 配置变更后的回调（runtime 重建图）。 */
+  onChanged: () => void;
+}
+
+/**
+ * 运行配置门面：配置档 / Key / 激活档 / 模型列表 / 上下文窗口缓存。
+ * 保存时统一写回启动配置文件；配置变化后通过 `onChanged` 让 runtime 重建图。
+ */
+export class ConfigService {
+  /** 当前运行配置（激活档 provider/model/baseUrl + 解密后的 key）。 */
+  current: AppConfig;
+  private readonly profiles: ProfileStore;
+  private readonly modelContexts = new ModelContextCache();
+  private readonly configPath: string;
+
+  constructor(cfg: AppConfig, init: ProfileInit | undefined, private readonly opts: ConfigServiceOptions) {
+    this.configPath = opts.configPath ?? DEFAULT_CONFIG_PATH;
+    this.profiles = new ProfileStore(cfg, init);
+    this.current = { ...cfg, apiKey: this.profiles.activeKey() };
+  }
+
+  /** 设置页展示用：当前 provider 配置（不含 key 值）+ 全部配置档。 */
+  info(): ProviderConfig {
+    return this.profiles.info(this.current);
+  }
+
+  /** 检查当前 provider 凭据是否就绪（mock/ollama 恒可用）。 */
+  check(): { ok: boolean; message: string } {
+    if (hasProviderCredentials(this.current)) return { ok: true, message: "凭据已就绪" };
+    return { ok: false, message: "缺少 API Key（请在该配置档填入）" };
+  }
+
+  /** 从 provider 的 Base URL 拉取模型列表，并缓存其返回的上下文窗口。 */
+  async listModels(params: {
+    provider: string;
+    baseUrl?: string;
+    profileName?: string;
+    apiKey?: string;
+  }): Promise<ModelListResult> {
+    const apiKey = params.apiKey ?? this.profiles.keyFor(params.profileName);
+    const result = await listAvailableModels({
+      provider: params.provider,
+      baseUrl: params.baseUrl,
+      apiKey,
+    });
+    this.modelContexts.remember(params.provider, params.baseUrl, result.contextWindows);
+    return result;
+  }
+
+  /** 当前模型在模型列表里返回的上下文窗口（没有则 undefined，由调用方回退估算）。 */
+  contextWindow(): number | undefined {
+    return this.modelContexts.get(
+      this.current.provider,
+      this.current.baseUrl,
+      this.current.model,
+    );
+  }
+
+  /** 保存整套配置档并切换激活档（校验、加密、重建图、落盘）。 */
+  apply(
+    input: { profiles: ProviderProfile[]; active: string; keys?: Record<string, string> },
+    configPath?: string,
+  ): ProviderConfig {
+    const cfg = this.profiles.apply(input, this.current);
+    this.current = cfg;
+    this.opts.onChanged();
+    this.persist(configPath);
+    return this.info();
+  }
+
+  /** 切换到某个已保存的配置档。 */
+  activate(name: string, configPath?: string): ProviderConfig {
+    if (!this.profiles.profiles.some((p) => p.name === name)) {
+      throw new Error(`配置档不存在: ${name}`);
+    }
+    return this.apply({ profiles: this.profiles.publicProfiles(), active: name }, configPath);
+  }
+
+  /** 把当前配置 + 配置档 + MCP 配置写回配置文件。 */
+  persist(configPath?: string): void {
+    writeConfigFile(
+      this.current,
+      configPath ?? this.configPath,
+      this.opts.getMcp(),
+      this.profiles.profiles,
+      this.profiles.activeName,
+    );
+  }
+}

@@ -34,7 +34,7 @@ provider 默认由环境变量配置：`AGENT_MODEL_PROVIDER`（mock/openai-comp
   - `ask` 处理 `ask_user` 调用：`interrupt({kind:"ask_user",...})` 挂起，resume 值为回答文本，回填成 `ToolMessage` 后回 agent；
   - `execute_tools` 执行**已批准**的调用（自实现，未用 langgraph `ToolNode`，因为要按审批结果过滤）。
 - **状态**（`apps/core/src/agent/state.ts`）：`messages` / `pendingCalls` / `approved` / `meta` / `context`。挂起中的审批**不在 state 里**（interrupt 挂起时节点尚未 return，写不进 checkpoint），一律通过事件传达。
-- **运行时**（`apps/core/src/server/runtime.ts`）：会话生命周期 + 图运行，产出事件流，不依赖传输层。
+- **运行时**（`apps/core/src/server/runtime.ts`）：会话生命周期 + 图运行，产出事件流，不依赖传输层。配置档/Key 拆在 `profileStore.ts` + `configService.ts`，MCP 连接在 `mcpService.ts`，模型窗口缓存在 `modelContextCache.ts`，消息序列化在 `serialize.ts`。
 - **服务**（`apps/core/src/server/server.ts`）：Bun WebSocket，JSON-RPC 协议（`packages/shared/src/protocol.ts`，zod 校验）；设置 `AGENT_WS_TOKEN` 时握手校验 token（`?token=` / `x-agent-token`，常量时间比较），`/healthz` 保持公开：
   - 客户端 → 服务端：`session.create/list/get/update/delete`、`context.get`、`tools.list`、`run.invoke`、`run.resume`、`run.cancel`、`config.get`、`config.check`、`config.saveProfiles`、`config.activate`、`models.list`、`mcp.list`、`mcp.set`
   - 服务端 → 客户端事件：`token` / `state` / `tool` / `interrupt` / `done` / `error`
