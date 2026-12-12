@@ -6,19 +6,33 @@ import { loadConfig, readConfigFile, writeConfigFile } from "../src/config";
 import { AgentRuntime } from "../src/server/runtime";
 
 describe("配置文件", () => {
-  it("write/read 往返，key 不落盘", async () => {
+  it("write/read 往返：配置档与密文落盘，[model] 无明文 key", async () => {
     const dir = await mkdtemp(join(tmpdir(), "ap-cfg-"));
     const p = join(dir, "config.toml");
     try {
       writeConfigFile(
-        { provider: "openai-compatible", model: "deepseek-chat", baseUrl: "https://api.deepseek.com", apiKeyEnvName: "DS_KEY" },
+        { provider: "openai-compatible", model: "deepseek-chat", baseUrl: "https://api.deepseek.com" },
         p,
+        undefined,
+        [
+          {
+            name: "default",
+            provider: "openai-compatible",
+            model: "deepseek-chat",
+            baseUrl: "https://api.deepseek.com",
+            encKey: "CIPHER",
+          },
+        ],
+        "default",
       );
-      const m = readConfigFile(p).model;
-      expect(m?.provider).toBe("openai-compatible");
-      expect(m?.model).toBe("deepseek-chat");
-      expect(m?.base_url).toBe("https://api.deepseek.com");
-      expect(m?.api_key_env).toBe("DS_KEY");
+      const file = readConfigFile(p);
+      expect(file.model?.provider).toBe("openai-compatible");
+      expect(file.model?.model).toBe("deepseek-chat");
+      expect(file.model?.base_url).toBe("https://api.deepseek.com");
+      expect(file.model?.active).toBe("default");
+      expect(file.providers?.default?.api_key_enc).toBe("CIPHER");
+      // 旧字段不再写入
+      expect((file.model as Record<string, unknown>)?.api_key_env).toBeUndefined();
     } finally {
       await rm(dir, { recursive: true, force: true });
     }
@@ -60,7 +74,7 @@ describe("配置文件", () => {
   });
 
   it("文件覆盖默认值，env 仍最高优先", () => {
-    const file = { model: { provider: "anthropic", model: "claude-x", api_key_env: "AK" } };
+    const file = { model: { provider: "anthropic", model: "claude-x" } };
     const cfg = loadConfig({}, file);
     expect(cfg.provider).toBe("anthropic");
     expect(cfg.model).toBe("claude-x");
@@ -70,7 +84,7 @@ describe("配置文件", () => {
   });
 });
 
-describe("applyProviderConfig 热切换", () => {
+describe("applyProfiles 热切换", () => {
   const tempConfig = async () => {
     const dir = await mkdtemp(join(tmpdir(), "ap-cfg-run-"));
     return { dir, path: join(dir, "config.toml") };
@@ -82,7 +96,10 @@ describe("applyProviderConfig 热切换", () => {
       const rt = new AgentRuntime({ ...loadConfig(), provider: "mock" }, { dbPath: ":memory:" });
       const s = rt.createSession();
       await rt.invoke(s.id, "你好", () => {});
-      const info = rt.applyProviderConfig({ provider: "mock", model: "new-model" }, { configPath: path });
+      const info = rt.applyProfiles(
+        { profiles: [{ name: "m", provider: "mock", model: "new-model" }], active: "m" },
+        { configPath: path },
+      );
       expect(info.model).toBe("new-model");
       expect(rt.cfgOf().model).toBe("new-model");
       const msgs = await rt.messages(s.id);
@@ -97,9 +114,12 @@ describe("applyProviderConfig 热切换", () => {
     const { dir, path } = await tempConfig();
     try {
       const rt = new AgentRuntime({ ...loadConfig(), provider: "mock" }, { dbPath: ":memory:" });
-      expect(() => rt.applyProviderConfig({ provider: "nonsense", model: "x" }, { configPath: path })).toThrow(
-        /未知 provider/,
-      );
+      expect(() =>
+        rt.applyProfiles(
+          { profiles: [{ name: "bad", provider: "nonsense", model: "x" }], active: "bad" },
+          { configPath: path },
+        ),
+      ).toThrow(/未知 provider/);
       expect(rt.cfgOf().provider).toBe("mock");
     } finally {
       await rm(dir, { recursive: true, force: true });

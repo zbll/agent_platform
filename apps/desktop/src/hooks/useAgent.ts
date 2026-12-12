@@ -391,21 +391,6 @@ export function useAgent() {
     return client.configGet();
   }, []);
 
-  const saveProviderConfig = useCallback(
-    async (params: {
-      provider: string;
-      model: string;
-      baseUrl?: string;
-      apiKeyEnvName?: string;
-      apiKey?: string;
-    }): Promise<ProviderConfig> => {
-      const client = clientRef.current;
-      if (!client) throw new Error("未连接 core");
-      return client.configSet(params);
-    },
-    [],
-  );
-
   const checkProviderConfig = useCallback(async () => {
     const client = clientRef.current;
     if (!client) throw new Error("未连接 core");
@@ -413,7 +398,7 @@ export function useAgent() {
   }, []);
 
   const listModels = useCallback(
-    async (params: { provider: string; baseUrl?: string; apiKeyEnvName?: string; apiKey?: string }) => {
+    async (params: { provider: string; baseUrl?: string; profileName?: string }) => {
       const client = clientRef.current;
       if (!client) throw new Error("未连接 core");
       return client.listModels(params);
@@ -451,12 +436,7 @@ export function useAgent() {
 
   /** 保存整套配置档并激活指定档（设置页）。 */
   const saveProfiles = useCallback(
-    async (input: {
-      profiles: ProviderProfile[];
-      active: string;
-      apiKey?: string;
-      keys?: Record<string, string>;
-    }) => {
+    async (input: { profiles: ProviderProfile[]; active: string; keys?: Record<string, string> }) => {
       const client = clientRef.current;
       if (!client) throw new Error("未连接 core");
       const c = await client.saveProfiles(input);
@@ -493,7 +473,6 @@ export function useAgent() {
     pinSession,
     deleteSession,
     getProviderConfig,
-    saveProviderConfig,
     checkProviderConfig,
     listModels,
     switchProfile,

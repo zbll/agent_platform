@@ -139,18 +139,6 @@ export const zRequest = z.discriminatedUnion("method", [
   }),
   z.object({
     id: zId,
-    method: z.literal("config.set"),
-    params: z.object({
-      provider: z.string(),
-      model: z.string(),
-      baseUrl: z.string().optional(),
-      apiKeyEnvName: z.string().optional(),
-      /** 仅运行时注入（注入进程环境变量），**绝不落盘**。 */
-      apiKey: z.string().optional(),
-    }),
-  }),
-  z.object({
-    id: zId,
     method: z.literal("config.activate"),
     params: z.object({ name: z.string().min(1) }),
   }),
@@ -165,15 +153,12 @@ export const zRequest = z.discriminatedUnion("method", [
             provider: z.string(),
             model: z.string(),
             baseUrl: z.string().optional(),
-            apiKeyEnvName: z.string().optional(),
           }),
         )
         .min(1),
       /** 激活哪个配置档（须存在于 profiles 内）。 */
       active: z.string().min(1),
-      /** 仅注入当前激活配置档的 key（不落盘）。 */
-      apiKey: z.string().optional(),
-      /** 按配置档名注入各自 key（不落盘），便于给非激活档也配 key。 */
+      /** 按配置档名提供明文 key（core 加密后落盘，不回传）。 */
       keys: z.record(z.string(), z.string()).optional(),
     }),
   }),
@@ -183,10 +168,8 @@ export const zRequest = z.discriminatedUnion("method", [
     params: z.object({
       provider: z.string(),
       baseUrl: z.string().optional(),
-      /** key 所在环境变量名（不传则 core 用默认 AGENT_API_KEY）。 */
-      apiKeyEnvName: z.string().optional(),
-      /** 仅用于本次拉取的 key（不落盘）。 */
-      apiKey: z.string().optional(),
+      /** 用哪个配置档已保存的 key 去拉取（不传则不带认证）。 */
+      profileName: z.string().optional(),
     }),
   }),
 ]);

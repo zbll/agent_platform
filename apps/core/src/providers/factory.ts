@@ -12,8 +12,7 @@ import { createMockChatModel } from "./mock";
  * - **图代码不感知厂商**——agent 图只依赖 `BaseChatModel` 的统一接口
  *   （`bindTools` / `stream` / `invoke`），新增一个 provider 只需在
  *   这里加一个 case，图与协议零改动；
- * - **key 一律从环境变量读取**（{@link AppConfig.apiKeyEnvName} 指定变量名，
- *   默认 `AGENT_API_KEY`），不写入任何配置文件；
+ * - **key 来自 {@link AppConfig.apiKey}**（由已加密落盘的配置档解密到内存，明文不落盘）；
  * - OpenAI 兼容通道覆盖 DeepSeek / 豆包 / 通义等：只配置 `baseURL` 即可复用
  *   `@langchain/openai` 的实现（本机已用 DeepSeek 验证过）。
  *
@@ -34,17 +33,15 @@ export function createChatModel(cfg: AppConfig): BaseChatModel {
       return createMockChatModel(cfg);
 
     case "openai-compatible": {
-      const apiKey = process.env[cfg.apiKeyEnvName ?? "AGENT_API_KEY"];
       return new ChatOpenAI({
         model: cfg.model,
-        apiKey,
+        apiKey: cfg.apiKey,
         ...(cfg.baseUrl ? { configuration: { baseURL: cfg.baseUrl } } : {}),
       });
     }
 
     case "anthropic": {
-      const apiKey = process.env[cfg.apiKeyEnvName ?? "AGENT_API_KEY"];
-      return new ChatAnthropic({ model: cfg.model, apiKey });
+      return new ChatAnthropic({ model: cfg.model, apiKey: cfg.apiKey });
     }
 
     case "ollama":
@@ -72,12 +69,12 @@ export function createChatModel(cfg: AppConfig): BaseChatModel {
  * @example
  * ```ts
  * if (!hasProviderCredentials(cfg)) {
- *   console.error("缺少 API key，请设置 " + cfg.apiKeyEnvName);
+ *     console.error("缺少 API key，请在设置页配置");
  *   process.exit(1);
  * }
  * ```
  */
 export function hasProviderCredentials(cfg: AppConfig): boolean {
   if (cfg.provider === "mock" || cfg.provider === "ollama") return true;
-  return Boolean(process.env[cfg.apiKeyEnvName ?? "AGENT_API_KEY"]);
+  return Boolean(cfg.apiKey);
 }

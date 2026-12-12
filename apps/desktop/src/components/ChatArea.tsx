@@ -28,12 +28,11 @@ interface ChatAreaProps {
   activeModel: string | null;
   /** 选中模型后写回当前生效档。 */
   onSelectModel: (model: string) => void;
-  /** 从 Base URL 拉取模型列表。 */
+  /** 从 Base URL 拉取模型列表（用当前生效档已保存的 key）。 */
   listModels: (params: {
     provider: string;
     baseUrl?: string;
-    apiKeyEnvName?: string;
-    apiKey?: string;
+    profileName?: string;
   }) => Promise<{ models: string[]; error?: string }>;
 }
 
@@ -74,7 +73,6 @@ export function ChatArea(props: ChatAreaProps) {
   // 当前生效配置档变化时，从它的 Base URL 拉一次模型列表
   const provider = activeProfileObj?.provider;
   const baseUrl = activeProfileObj?.baseUrl;
-  const apiKeyEnvName = activeProfileObj?.apiKeyEnvName;
   useEffect(() => {
     if (!provider) {
       setModels([]);
@@ -83,7 +81,7 @@ export function ChatArea(props: ChatAreaProps) {
     let alive = true;
     setModelsLoading(true);
     setModelsError(null);
-    listModels({ provider, baseUrl, apiKeyEnvName })
+    listModels({ provider, baseUrl, profileName: activeProfile ?? undefined })
       .then((r) => {
         if (!alive) return;
         setModels(r.models);
@@ -94,7 +92,7 @@ export function ChatArea(props: ChatAreaProps) {
     return () => {
       alive = false;
     };
-  }, [provider, baseUrl, apiKeyEnvName, listModels]);
+  }, [provider, baseUrl, activeProfile, listModels]);
 
   const handleSend = () => {
     const t = text.trim();

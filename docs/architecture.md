@@ -190,7 +190,7 @@ graph TB
 
 - 对外只暴露 LangChain `BaseChatModel` 统一接口；图代码不感知具体厂商。
 - OpenAI 兼容通道覆盖豆包、通义、DeepSeek、Ollama 等（配 `baseURL` 即可），降低接入成本。
-- 配置项（`config.toml`）：`[model] provider, model, base_url?, api_key_env`；key 一律走环境变量，不进配置文件。
+- 配置项（`config.toml`）：`[model] provider, model, base_url?, active`；API key 在配置档里以 AES-GCM 密文（`api_key_enc`）保存，不再走环境变量。
 - 工具 schema：图表定义 Zod schema，经 `bind_tools` 传给模型。
 
 ---
@@ -244,18 +244,18 @@ graph TB
 
 ## 8. 数据与持久化
 
-- **配置**：`~/.agent-platform/config.toml`（模型、provider、默认工作区）。TOML 便于人工编辑；大小写意图清晰。
-  - **已实现** `[model]` 段：provider / model / base_url / api_key_env（key 永不落盘），
-    可经前端设置页（`config.get`/`config.set`/`config.check`）保存并即时生效；
-    优先级 环境变量 > 配置文件 > 默认值。mcp servers / 默认工作区 待办。
-  - **多套配置档**：`[providers.<name>]` 存多套 provider/base_url/api_key_env 与 model，`[model].active`
-    指定当前激活档。设置页（左右分栏）以列表增删改并「设为生效」（`config.saveProfiles`/`config.activate`）；
-    **模型名不在设置页配置**，改在聊天输入框右下角从当前档 Base URL 拉取并选择（`models.list` 拉列表，
-    `config.saveProfiles` 写回当前档 model 并即时重建图）。旧配置（仅 `[model]`）自动迁移为名为 `default` 的单档。
+- **配置**：`~/.agent-platform/config.toml`（模型、provider、默认工作区）。TOML 便于人工编辑。
+  - `[model]`：provider / model / base_url / active（当前激活档名）。
+  - **多套配置档**：`[providers.<name>]` 存多套 provider/base_url/model；API key 以 **AES-GCM 密文**存
+    `api_key_enc`（主密钥在 `~/.agent-platform/secret.key`，见 `security/crypto.ts`），明文不落盘。
+    `[model].active` 指定当前档；设置页（左右分栏）以列表增删改并「设为生效」（`config.saveProfiles`/`config.activate`）。
+  - **模型名不在设置页配置**：在聊天输入框右下角从当前档 Base URL 拉取并选择（`models.list` 拉列表，
+    `config.saveProfiles` 写回当前档 model 并即时重建图）。
+  - 旧配置（仅 `[model]`）启动时自动迁移为名为 `default` 的单档；旧 `api_key_env` 若其值形如密钥则加密迁移（`api_key_enc`）。
 - **会话**：`~/.agent-platform/sessions/*.db`（bun:sqlite）。
   - langgraph checkpoint 表：**自实现 `BunSqliteCheckpointer`**（实测官方方案不可用，见 §2.2）。
   - 会话索引表（id、标题、created_at、last_active、workspace、消息预览），供左侧会话列表。
-- **明文不落盘**：API key 只存在环境变量/系统钥匙串，不进 config.toml。
+- **key 加密落盘**：API key 以 AES-GCM 密文保存在 `config.toml`（`api_key_enc`），主密钥单独在 `~/.agent-platform/secret.key`；供运行时解密。不再从环境变量读取 key。
 
 ---
 
@@ -274,10 +274,10 @@ graph TB
 | `run.invoke` | `{ session_id, content }` | 发起一轮 agent 运行 |
 | `run.resume` | `{ session_id, decision }`，`decision.kind` 为 `tool_approval`（`allows`/`always`）或 `ask_user`（`answer`） | 恢复 interrupt（审批/澄清） |
 | `run.cancel` | `{ session_id }` | 中止 |
-| `config.get` / `config.set` / `config.check` | 设置读写与凭据检查 | 配置管理（model 段已实现） |
-| `config.saveProfiles` | `{ profiles, active, api_key? }` | 保存多套 provider 配置档并激活 |
-| `config.activate` | `{ name }` | 切换激活的配置档（即时生效，聊天输入框右下角用） |
-| `models.list` | `{ provider, base_url?, api_key_env?, api_key? }` | 从 Base URL 拉取模型名列表（设置页动态选模型） |
+| `config.get` / `config.check` | 设置读取与凭据检查 | 配置管理 |
+| `config.saveProfiles` | `{ profiles, active, keys? }` | 保存多套 provider 配置档并激活（key 加密落盘） |
+| `config.activate` | `{ name }` | 切换激活的配置档（即时生效） |
+| `models.list` | `{ provider, base_url?, profileName? }` | 从 Base URL 拉取模型名列表（用该档已存 key） |
 | `mcp.list` / `mcp.set` | 查询状态 / 替换 `[mcp.servers]` 并重连 | MCP 服务管理（v1 已实现，设置页可增删改） |
 
 后端 → 前端（事件流）：

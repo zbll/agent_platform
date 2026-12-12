@@ -2,7 +2,7 @@
  * 真实 provider（DeepSeek / OpenAI 兼容）端到端冒烟。
  * 验证：真实模型 → 绑定工具 schema → 发起工具调用 → 审批挂起 → 批准 → 写文件 → 收尾。
  *
- * 用法（key 走环境变量，不写进任何文件）：
+ * 用法（这是开发脚本，key 直接取自 AGENT_API_KEY 环境变量，仅用于本次运行）：
  *   AGENT_MODEL_PROVIDER=openai-compatible \
  *   AGENT_MODEL_NAME=deepseek-chat \
  *   AGENT_BASE_URL=https://api.deepseek.com \
@@ -15,11 +15,13 @@ import { join } from "node:path";
 import { loadConfig } from "../src/config";
 import { AgentRuntime } from "../src/server/runtime";
 
-const cfg = loadConfig();
-if (!cfg.baseUrl || !process.env[cfg.apiKeyEnvName ?? "AGENT_API_KEY"]) {
-  console.error("缺少 AGENT_BASE_URL / API key，跳过真实调用。");
+const base = loadConfig();
+const envKey = process.env.AGENT_API_KEY;
+if (!base.baseUrl || !envKey) {
+  console.error("缺少 AGENT_BASE_URL / AGENT_API_KEY，跳过真实调用。");
   process.exit(1);
 }
+const cfg = { ...base, apiKey: envKey };
 console.log(`provider=${cfg.provider}  model=${cfg.model}`);
 
 const rt = new AgentRuntime(cfg, { dbPath: ":memory:" });

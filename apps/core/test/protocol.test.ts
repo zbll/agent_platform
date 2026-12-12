@@ -128,21 +128,4 @@ describe("WS 协议校验", () => {
     });
     expect(bad.success).toBe(false);
   });
-
-  it("config.set 合法可含 key，缺 provider 被拒", () => {
-    const ok = zRequest.safeParse({
-      id: 5,
-      method: "config.set",
-      params: { provider: "openai-compatible", model: "deepseek-chat", baseUrl: "https://api.deepseek.com" },
-    });
-    expect(ok.success).toBe(true);
-    const withKey = zRequest.safeParse({
-      id: 6,
-      method: "config.set",
-      params: { provider: "anthropic", model: "claude-x", apiKey: "sk-ant-xxx" },
-    });
-    expect(withKey.success).toBe(true);
-    const bad = zRequest.safeParse({ id: 7, method: "config.set", params: { model: "x" } });
-    expect(bad.success).toBe(false);
-  });
 });

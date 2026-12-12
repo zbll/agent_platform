@@ -30,10 +30,11 @@ bun run desktop    # 启动前端 dev server（http://localhost:5173）
 | `AGENT_MODEL_PROVIDER` | `mock` | `mock` / `openai-compatible` / `anthropic` / `ollama` |
 | `AGENT_MODEL_NAME` | `mock-default` | 模型名（如 `deepseek-chat`） |
 | `AGENT_BASE_URL` | 无 | OpenAI 兼容端点等 baseURL |
-| `AGENT_API_KEY` | 无 | API key（也可用 `AGENT_API_KEY_ENV` 指定其他变量名） |
 | `AGENT_DB_PATH` | `~/.agent-platform/agent.db` | 会话与 checkpoint 持久化路径 |
-| `AGENT_CONFIG_PATH` | `~/.agent-platform/config.toml` | 配置文件（设置页写入 provider/model 等；`[model]` 段，key 永不落盘） |
+| `AGENT_CONFIG_PATH` | `~/.agent-platform/config.toml` | 配置文件（设置页写入 provider/配置档等；API key 加密落盘 `api_key_enc`） |
 | `AGENT_HOST` / `AGENT_PORT` | `127.0.0.1` / `8765` | WS 服务监听地址 |
+
+> API key 不再从环境变量读取：在设置页对应配置档填入，以 AES-GCM 密文保存在 `config.toml`。
 
 ### 接入 DeepSeek（OpenAI 兼容端点）
 
@@ -41,14 +42,16 @@ bun run desktop    # 启动前端 dev server（http://localhost:5173）
 AGENT_MODEL_PROVIDER=openai-compatible \
 AGENT_MODEL_NAME=deepseek-chat \
 AGENT_BASE_URL=https://api.deepseek.com \
-AGENT_API_KEY=sk-xxxx bun run core
+bun run core
 ```
+
+启动后在前端**设置页**对应配置档填入 API Key（加密保存）即可。
 
 同法可指向豆包 / 通义 / Ollama（`provider=ollama` 不需要 key）。
 
-> 也可以不碰环境变量：在前端**设置页**（侧栏底部齿轮）配置 provider / 模型并填入 key，
-> 保存后写入 `~/.agent-platform/config.toml` 并即时生效（key 仅注入本次运行、不入盘；
-> 优先级始终是 环境变量 > 配置文件 > 默认值）。
+> 推荐不碰环境变量：在前端**设置页**（侧栏底部齿轮）配置 provider / Base URL 并填入 API Key，
+> 保存后写入 `~/.agent-platform/config.toml`（key 以 AES-GCM 密文存 `api_key_enc`）并即时生效；
+> 优先级 环境变量(provider/model/base_url) > 配置文件 > 默认值。
 
 ### 扩展工具（MCP，v1 stdio）
 
@@ -69,7 +72,7 @@ args = ["run", "--cwd", "apps/core", "script/mcp-echo.mjs"]
 ```bash
 # mock 闭环（无需网络）
 bun script/smoke.mjs
-# 真实 provider 端到端（需要上面的环境变量）
+# 真实 provider 端到端（该开发脚本直接从 AGENT_API_KEY 环境变量取 key）
 AGENT_MODEL_PROVIDER=openai-compatible AGENT_MODEL_NAME=deepseek-chat \
 AGENT_BASE_URL=https://api.deepseek.com AGENT_API_KEY=sk-xxxx \
 bun script/deepseek-smoke.ts

@@ -28,7 +28,8 @@ interface ProfileRow {
   provider: string;
   model: string;
   baseUrl: string;
-  apiKeyEnvName: string;
+  /** 是否已保存 key（界面提示用，不回传 key 值）。 */
+  hasKey?: boolean;
 }
 
 /** MCP 服务的编辑/展示形态。 */
@@ -57,15 +58,13 @@ interface SettingsDialogProps {
   saveProfiles: (input: {
     profiles: ProviderProfile[];
     active: string;
-    apiKey?: string;
     keys?: Record<string, string>;
   }) => Promise<ProviderConfig>;
   checkConfig: () => Promise<{ ok: boolean; message: string }>;
   listModels: (params: {
     provider: string;
     baseUrl?: string;
-    apiKeyEnvName?: string;
-    apiKey?: string;
+    profileName?: string;
   }) => Promise<{ models: string[]; error?: string }>;
   getMcp: () => Promise<McpServerInfo[]>;
   saveMcp: (servers: Record<string, McpServerConfig>) => Promise<McpServerInfo[]>;
@@ -82,7 +81,16 @@ const toProfiles = (rows: ProfileRow[]): ProviderProfile[] =>
     provider: p.provider,
     model: p.model.trim(),
     baseUrl: p.baseUrl.trim() || undefined,
-    apiKeyEnvName: p.apiKeyEnvName.trim() || undefined,
+  }));
+
+/** ProviderConfig.profiles → 编辑行（带 hasKey 供界面提示）。 */
+const rowsFromConfig = (c: ProviderConfig): ProfileRow[] =>
+  (c.profiles ?? []).map((p) => ({
+    name: p.name,
+    provider: p.provider,
+    model: p.model,
+    baseUrl: p.baseUrl ?? "",
+    hasKey: Boolean(p.hasKey),
   }));
 
 const mcpRowFromInfo = (s: McpServerInfo): McpRow => ({
@@ -102,7 +110,6 @@ export function SettingsDialog(props: SettingsDialogProps) {
   const [tab, setTab] = useState<Tab>("model");
   const [profiles, setProfiles] = useState<ProfileRow[]>([]);
   const [activeName, setActiveName] = useState<string | null>(null);
-  const [keySet, setKeySet] = useState(false);
   const [mcpRows, setMcpRows] = useState<McpRow[]>([]);
   const [notice, setNotice] = useState<{ kind: "ok" | "err"; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
@@ -120,28 +127,20 @@ export function SettingsDialog(props: SettingsDialogProps) {
     getConfig()
       .then((c) => {
         if (!alive) return;
-        const list: ProfileRow[] = (
+        const list: ProfileRow[] =
           c.profiles && c.profiles.length > 0
-            ? c.profiles
+            ? rowsFromConfig(c)
             : [
                 {
                   name: c.activeName ?? "default",
                   provider: c.provider,
                   model: c.model,
-                  baseUrl: c.baseUrl,
-                  apiKeyEnvName: c.apiKeyEnvName,
+                  baseUrl: c.baseUrl ?? "",
+                  hasKey: c.keySet,
                 },
-              ]
-        ).map((p) => ({
-          name: p.name,
-          provider: p.provider,
-          model: p.model,
-          baseUrl: p.baseUrl ?? "",
-          apiKeyEnvName: p.apiKeyEnvName ?? "AGENT_API_KEY",
-        }));
+              ];
         setProfiles(list);
         setActiveName(c.activeName ?? list[0]?.name ?? null);
-        setKeySet(c.keySet);
       })
       .catch((e) => alive && setNotice({ kind: "err", text: (e as Error).message }));
     getMcp()
@@ -157,9 +156,8 @@ export function SettingsDialog(props: SettingsDialogProps) {
 
   const persistProfiles = async (nextRows: ProfileRow[], active: string, keys?: Record<string, string>) => {
     const c = await saveProfiles({ profiles: toProfiles(nextRows), active, keys });
-    setProfiles(nextRows);
+    setProfiles(rowsFromConfig(c));
     setActiveName(c.activeName ?? active);
-    setKeySet(c.keySet);
     setNotice({ kind: "ok", text: `已保存，当前生效：${c.activeName ?? active}` });
   };
 
@@ -180,7 +178,7 @@ export function SettingsDialog(props: SettingsDialogProps) {
     const draft: ProfileRow =
       index >= 0
         ? { ...profiles[index] }
-        : { name: `配置${profiles.length + 1}`, provider: "mock", model: "", baseUrl: "", apiKeyEnvName: "AGENT_API_KEY" };
+        : { name: `配置${profiles.length + 1}`, provider: "mock", model: "", baseUrl: "", hasKey: false };
     setProfileEdit({ index, draft, apiKey: "" });
   };
 
@@ -510,18 +508,14 @@ export function SettingsDialog(props: SettingsDialogProps) {
                 <span className="text-xs text-muted-foreground">Base URL（OpenAI 兼容 / Ollama 可填）</span>
                 <Input value={profileEdit.draft.baseUrl} onChange={(e) => patchDraft({ baseUrl: e.target.value })} placeholder="如 https://api.deepseek.com" />
               </label>
-              <label className="block space-y-1">
-                <span className="text-xs text-muted-foreground">API Key 环境变量名</span>
-                <Input value={profileEdit.draft.apiKeyEnvName} onChange={(e) => patchDraft({ apiKeyEnvName: e.target.value })} placeholder="AGENT_API_KEY" />
-              </label>
               <div className="space-y-1">
-                <span className="block text-xs text-muted-foreground">API Key（可选，仅注入本档，不写盘）</span>
+                <span className="block text-xs text-muted-foreground">API Key（加密保存；留空则不修改）</span>
                 <div className="flex gap-2">
                   <Input
                     type="password"
                     value={profileEdit.apiKey}
                     onChange={(e) => setProfileEdit({ ...profileEdit, apiKey: e.target.value })}
-                    placeholder={keySet && profileEdit.draft.name === activeName ? "已配置（环境变量）" : "未配置"}
+                    placeholder={profileEdit.draft.hasKey ? "已保存（留空则不修改）" : "未配置"}
                     className="flex-1"
                   />
                   <Button variant="outline" onClick={doCheck} disabled={busy}>

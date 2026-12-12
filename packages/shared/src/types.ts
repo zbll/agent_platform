@@ -191,7 +191,7 @@ export interface ToolInfo {
 
 /**
  * 一个可保存、可切换的模型配置档（多套 provider 配置）。
- * key 仍只存环境变量名，不落盘。
+ * key 加密落盘（api_key_enc），key 值不回传前端。
  */
 export interface ProviderProfile {
   /** 配置档名（唯一，供切换用）。 */
@@ -199,7 +199,8 @@ export interface ProviderProfile {
   provider: string;
   model: string;
   baseUrl?: string;
-  apiKeyEnvName?: string;
+  /** 是否已保存加密的 key（用于界面提示；key 值不回传）。 */
+  hasKey?: boolean;
 }
 
 /**
@@ -210,9 +211,7 @@ export interface ProviderConfig {
   model: string;
   /** OpenAI 兼容端点等 baseURL（可空）。 */
   baseUrl?: string;
-  /** key 所在环境变量名（如 `AGENT_API_KEY`）。 */
-  apiKeyEnvName: string;
-  /** 该环境变量当前是否已设置（供"检查凭据"用）。 */
+  /** 当前生效档是否已配置 key。 */
   keySet: boolean;
   /** 当前激活的配置档名。 */
   activeName?: string;

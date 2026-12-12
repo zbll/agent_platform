@@ -19,7 +19,7 @@ bun run desktop           # 启动前端 dev server（apps/desktop，默认 5173
 bun --cwd apps/core script/smoke.mjs             # mock 审批闭环冒烟
 ```
 
-provider 默认由环境变量配置（无配置文件）：`AGENT_MODEL_PROVIDER`（mock/openai-compatible/anthropic/ollama）、`AGENT_MODEL_NAME`、`AGENT_BASE_URL`、`AGENT_API_KEY`、`AGENT_DB_PATH`。也可在前端**设置页**保存到 `~/.agent-platform/config.toml`（优先级 环境变量 > 配置文件 > 默认值；key 永不落盘）。
+provider 默认由环境变量配置：`AGENT_MODEL_PROVIDER`（mock/openai-compatible/anthropic/ollama）、`AGENT_MODEL_NAME`、`AGENT_BASE_URL`、`AGENT_DB_PATH`。也可在前端**设置页**保存到 `~/.agent-platform/config.toml`（优先级 环境变量 > 配置文件 > 默认值）。API key 不再从环境变量读取，改为在设置页填入、**加密落盘**（AES-GCM 存 `api_key_enc`，主密钥在 `~/.agent-platform/secret.key`）。
 
 ## 架构核心
 
@@ -31,7 +31,7 @@ provider 默认由环境变量配置（无配置文件）：`AGENT_MODEL_PROVIDE
 - **状态**（`apps/core/src/agent/state.ts`）：`messages` / `pendingCalls` / `approved` / `meta` / `context`。挂起中的审批**不在 state 里**（interrupt 挂起时节点尚未 return，写不进 checkpoint），一律通过事件传达。
 - **运行时**（`apps/core/src/server/runtime.ts`）：会话生命周期 + 图运行，产出事件流，不依赖传输层。
 - **服务**（`apps/core/src/server/server.ts`）：Bun WebSocket，JSON-RPC 协议（`packages/shared/src/protocol.ts`，zod 校验）：
-  - 客户端 → 服务端：`session.create/list/get/update/delete`、`tools.list`、`run.invoke`、`run.resume`、`run.cancel`、`config.get`、`config.set`、`config.check`、`config.saveProfiles`、`config.activate`、`models.list`、`mcp.list`
+  - 客户端 → 服务端：`session.create/list/get/update/delete`、`tools.list`、`run.invoke`、`run.resume`、`run.cancel`、`config.get`、`config.check`、`config.saveProfiles`、`config.activate`、`models.list`、`mcp.list`
   - 服务端 → 客户端事件：`token` / `state` / `tool` / `interrupt` / `done` / `error`
 - **工具**（`apps/core/src/tools/registry.ts`）：注册表 + 风险等级。**内置工具副作用注册**需显式 `import "../tools/registerBuiltins"`（在 graph.ts 顶部；测试里也要 import，否则 listTools 为空）。已内置：`web_fetch`、`write_memo`、`file_list`、`file_read`、`doc_read`（pdf/docx/xlsx/pptx 本地解析）、`ask_user`（澄清，`ask` 节点接管，`run` 不会被调用）；MCP 远端工具经 `mcp/manager.ts`（stdio，`[mcp.servers]` 配置，设置页可增删改、保存即重连）拉平注册，命名 `服务名_工具名`。沙箱（`tools/sandbox.ts`）：工作区路径白名单、SSRF 地址黑名单。
 - **持久化**：`apps/core/src/store/checkpointer.ts`（bun:sqlite 自实现 langgraph checkpointer）+ `sessions.ts`（会话索引）/ `db.ts`（打开数据库，支持 `:memory:`）。
@@ -44,7 +44,7 @@ provider 默认由环境变量配置（无配置文件）：`AGENT_MODEL_PROVIDE
 4. **bun:sqlite 的类是 `Database`**，不是 Node 的 `DatabaseSync`。
 5. **ESM 循环依赖坑**：registry ↔ builtin 之间有 import 环，`registerBuiltins.ts` 专门负责副作用注册，别把内置工具 import 挪回 registry.ts 底部。
 6. **不要给 `interrupt` 显式泛型**：langgraph 1.x 把它当 payload/resume 统一类型用，显式泛型会让类型报错；用 `as ApprovalDecision` 收窄 resume 值即可。`Command` 传给 `graph.stream` 也需要 `as never`（类型签名的节点名方案过严）。
-7. **Provider key 走环境变量**：绝不把 API key 写进代码/配置/提交。新增 key 相关逻辑用 `AGENT_API_KEY`（可用 `AGENT_API_KEY_ENV` 换变量名）。
+7. **API key 加密落盘**：key 以 AES-GCM 密文存 `config.toml`（`api_key_enc`），主密钥在 `~/.agent-platform/secret.key`（见 `security/crypto.ts`）；绝不把明文 key 写进代码/提交。新增 key 相关逻辑走加密工具，不再使用环境变量。
 
 ## 新增改动时的检查清单
 

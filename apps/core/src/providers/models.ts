@@ -10,12 +10,11 @@
  * 拉取失败不抛错，而是返回 `{ models: [], error }`，让前端回退到手动输入。
  */
 
-/** 拉取模型的入参（key 缺省时由 core 用环境变量兜底）。 */
+/** 拉取模型的入参（key 由 core 从已保存的加密 key 解密后传入）。 */
 export interface ModelListParams {
   provider: string;
   baseUrl?: string;
   apiKey?: string;
-  apiKeyEnvName?: string;
 }
 
 /** 拉取结果：成功给 models，失败给 error（两者互斥地有用）。 */
@@ -33,13 +32,9 @@ function trimBase(base: string | undefined, fallback: string): string {
 /**
  * 按 provider 拉取模型名列表。
  * @param params provider + 可选 baseUrl/key
- * @param env 环境变量快照（测试可注入；默认 process.env）
  */
-export async function listAvailableModels(
-  params: ModelListParams,
-  env: NodeJS.ProcessEnv = process.env,
-): Promise<ModelListResult> {
-  const key = params.apiKey ?? env[params.apiKeyEnvName ?? "AGENT_API_KEY"];
+export async function listAvailableModels(params: ModelListParams): Promise<ModelListResult> {
+  const key = params.apiKey;
 
   try {
     switch (params.provider) {

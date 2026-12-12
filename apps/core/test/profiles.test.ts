@@ -49,7 +49,7 @@ describe("多套 provider 配置档", () => {
       model: { provider: "openai-compatible", model: "deepseek-chat", base_url: "https://api.deepseek.com" },
     });
     expect(parsed.profiles).toEqual([
-      { name: "default", provider: "openai-compatible", model: "deepseek-chat", baseUrl: "https://api.deepseek.com", apiKeyEnvName: undefined },
+      { name: "default", provider: "openai-compatible", model: "deepseek-chat", baseUrl: "https://api.deepseek.com", encKey: undefined },
     ]);
   });
 });

@@ -137,17 +137,6 @@ export class AgentClient {
     return this.request("config.get") as Promise<ProviderConfig>;
   }
 
-  /** 应用新 provider 配置（保存 config.toml + 即时重建模型；apiKey 仅运行时注入）。 */
-  configSet(params: {
-    provider: string;
-    model: string;
-    baseUrl?: string;
-    apiKeyEnvName?: string;
-    apiKey?: string;
-  }): Promise<ProviderConfig> {
-    return this.request("config.set", params) as Promise<ProviderConfig>;
-  }
-
   /** 检查当前 provider 凭据是否就绪。 */
   configCheck(): Promise<{ ok: boolean; message: string }> {
     return this.request("config.check") as Promise<{ ok: boolean; message: string }>;
@@ -162,18 +151,16 @@ export class AgentClient {
   saveProfiles(input: {
     profiles: ProviderProfile[];
     active: string;
-    apiKey?: string;
     keys?: Record<string, string>;
   }): Promise<ProviderConfig> {
     return this.request("config.saveProfiles", input) as Promise<ProviderConfig>;
   }
 
-  /** 从 provider 的 Base URL 拉取模型名列表。 */
+  /** 从 provider 的 Base URL 拉取模型名列表（用指定配置档已保存的 key）。 */
   listModels(params: {
     provider: string;
     baseUrl?: string;
-    apiKeyEnvName?: string;
-    apiKey?: string;
+    profileName?: string;
   }): Promise<{ models: string[]; error?: string }> {
     return this.request("models.list", params) as Promise<{ models: string[]; error?: string }>;
   }

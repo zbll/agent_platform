@@ -192,22 +192,6 @@ async function handleMessage(
       respond(ws, { id: req.id, ok: true, result: runtime.configCheck() });
       break;
 
-    case "config.set": {
-      // 应用可能失败（如任务运行中/非法 provider），带原 id 回业务错误，
-      // 避免外层兜底的 id:null（客户端无法关联）。
-      try {
-        const info = runtime.applyProviderConfig(req.params);
-        respond(ws, { id: req.id, ok: true, result: info });
-      } catch (err) {
-        respond(ws, {
-          id: req.id,
-          ok: false,
-          error: err instanceof Error ? err.message : String(err),
-        });
-      }
-      break;
-    }
-
     case "config.activate": {
       try {
         const info = runtime.activateProfile(req.params.name);
