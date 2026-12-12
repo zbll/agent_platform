@@ -6,6 +6,7 @@ import type {
   ApprovalDecision,
   ChatItem,
   ContextStats,
+  ModelListResult,
   PendingAction,
   ProviderConfig,
   ProviderProfile,
@@ -120,6 +121,8 @@ export class AgentRuntime {
   private readonly configPath: string;
   /** 各配置档解密后的 key（仅内存）。 */
   private profileKeys = new Map<string, string>();
+  /** provider 在 `/models` 里返回的上下文窗口缓存（provider|baseUrl|model → token 数）。 */
+  private readonly modelContexts = new Map<string, number>();
   private activeName?: string;
 
   constructor(
@@ -256,6 +259,10 @@ export class AgentRuntime {
     this.mustGet(sessionId);
     const gs = await this.graph.getState({ configurable: { thread_id: sessionId } });
     const messages = (gs.values.messages ?? []) as BaseMessage[];
+    // 模型列表若返回过 context_window 就直接用，否则按模型名推断。
+    const contextWindow = this.modelContexts.get(
+      this.modelKey(this.cfg.provider, this.cfg.baseUrl, this.cfg.model),
+    );
     return computeContextStats({
       sessionId,
       model: this.cfg.model,
@@ -265,6 +272,7 @@ export class AgentRuntime {
         description: t.description,
         parameters: t.parameters,
       })),
+      contextWindow,
     });
   }
 
@@ -450,10 +458,24 @@ export class AgentRuntime {
     baseUrl?: string;
     profileName?: string;
     apiKey?: string;
-  }): Promise<{ models: string[]; error?: string }> {
+  }): Promise<ModelListResult> {
     const apiKey =
       params.apiKey ?? (params.profileName ? this.profileKeys.get(params.profileName) : undefined);
-    return listAvailableModels({ provider: params.provider, baseUrl: params.baseUrl, apiKey });
+    const result = await listAvailableModels({
+      provider: params.provider,
+      baseUrl: params.baseUrl,
+      apiKey,
+    });
+    // 缓存 provider 返回的上下文窗口，供 context.get 使用。
+    for (const [id, window] of Object.entries(result.contextWindows ?? {})) {
+      this.modelContexts.set(this.modelKey(params.provider, params.baseUrl, id), window);
+    }
+    return result;
+  }
+
+  /** 上下文窗口缓存的键：provider + baseUrl + model。 */
+  private modelKey(provider: string, baseUrl: string | undefined, model: string): string {
+    return `${provider}|${(baseUrl ?? "").replace(/\/+$/, "")}|${model}`;
   }
 
   /**

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { KeyboardEvent } from "react";
-import type { ContextStats, PendingAction, ProviderProfile } from "@agent-platform/shared";
+import type { ContextStats, ModelListResult, PendingAction, ProviderProfile } from "@agent-platform/shared";
 import { Loader2, Send, Square } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
@@ -48,7 +48,7 @@ interface ChatAreaProps {
     baseUrl?: string;
     profileName?: string;
     apiKey?: string;
-  }) => Promise<{ models: string[]; error?: string }>;
+  }) => Promise<ModelListResult>;
 }
 
 /** 桌面壳会注入 WS 地址；浏览器 dev 没有，需要另外起 core。 */
@@ -61,6 +61,21 @@ const PHASE_TEXT: Record<string, string> = {
   ask: "等待回答…",
   execute_tools: "执行工具…",
 };
+
+function fmtContextWindow(n: number): string {
+  if (n >= 1_000_000) {
+    const m = n / 1_000_000;
+    return `${Number.isInteger(m) ? m : m.toFixed(1).replace(/\.0$/, "")}M`;
+  }
+  if (n >= 1000) return `${Math.round(n / 1000)}k`;
+  return String(n);
+}
+
+/** 模型下拉项：provider 返回了上下文窗口时附带显示（如 128k）。 */
+function modelOptionLabel(model: string, contexts: Record<string, number>): string {
+  const window = contexts[model];
+  return window ? `${model} · ${fmtContextWindow(window)}` : model;
+}
 
 /** 主聊天区：消息（Markdown）+ 内联工具卡片 + 流式输出 + 输入框（右下角模型选择）。 */
 export function ChatArea(props: ChatAreaProps) {
@@ -88,6 +103,7 @@ export function ChatArea(props: ChatAreaProps) {
   } = props;
   const [text, setText] = useState("");
   const [models, setModels] = useState<string[]>([]);
+  const [modelContexts, setModelContexts] = useState<Record<string, number>>({});
   const [modelsLoading, setModelsLoading] = useState(false);
   const [modelsError, setModelsError] = useState<string | null>(null);
   const listRef = useRef<HTMLDivElement>(null);
@@ -116,14 +132,17 @@ export function ChatArea(props: ChatAreaProps) {
       .then((r) => {
         if (!alive) return;
         setModels(r.models);
+        setModelContexts(r.contextWindows ?? {});
         setModelsError(r.error ?? null);
+        // 模型列表拉完后，core 已缓存 provider 返回的 context_window，刷新占用统计。
+        onRefreshContext();
       })
       .catch((e) => alive && setModelsError((e as Error).message))
       .finally(() => alive && setModelsLoading(false));
     return () => {
       alive = false;
     };
-  }, [provider, baseUrl, activeProfile, configRevision, listModels]);
+  }, [provider, baseUrl, activeProfile, configRevision, listModels, onRefreshContext]);
 
   // 配置档（模型）变化后上下文窗口可能变化，重拉一次占用统计。
   useEffect(() => {
@@ -253,7 +272,7 @@ export function ChatArea(props: ChatAreaProps) {
               {!activeModel && <option value="">选择模型</option>}
               {modelOptions.map((m) => (
                 <option key={m} value={m}>
-                  {m}
+                  {modelOptionLabel(m, modelContexts)}
                 </option>
               ))}
             </select>

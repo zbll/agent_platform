@@ -37,6 +37,46 @@ describe("上下文占用估算", () => {
     expect(countTokens("中文测试")).toBeGreaterThan(0);
   });
 
+  it("优先使用 provider 返回的上下文窗口", () => {
+    const stats = computeContextStats({
+      sessionId: "s3",
+      model: "mock-default",
+      messages: ["user: hi"],
+      tools: [],
+      contextWindow: 1_048_576,
+    });
+    expect(stats.contextWindow).toBe(1_048_576);
+  });
+
+  it("runtime 缓存模型列表返回的上下文窗口", async () => {
+    const original = globalThis.fetch;
+    globalThis.fetch = (async () =>
+      new Response(JSON.stringify({ data: [{ id: "m1", context_window: 1_048_576 }] }), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      })) as unknown as typeof fetch;
+    const rt = new AgentRuntime(
+      {
+        ...loadConfig({}),
+        provider: "openai-compatible",
+        model: "m1",
+        baseUrl: "https://x.test",
+        apiKey: "test",
+      },
+      { dbPath: ":memory:" },
+    );
+    try {
+      const res = await rt.listModels({ provider: "openai-compatible", baseUrl: "https://x.test" });
+      expect(res.contextWindows?.m1).toBe(1_048_576);
+      const session = rt.createSession();
+      const stats = await rt.contextStats(session.id);
+      expect(stats.contextWindow).toBe(1_048_576);
+    } finally {
+      globalThis.fetch = original;
+      rt.close();
+    }
+  });
+
   it("runtime 能读取会话消息并产出统计", async () => {
     const rt = new AgentRuntime({ ...loadConfig({}), provider: "mock" }, { dbPath: ":memory:" });
     try {

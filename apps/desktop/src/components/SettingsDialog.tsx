@@ -11,7 +11,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
-import type { McpServerConfig, McpServerInfo, ProviderConfig, ProviderProfile } from "@agent-platform/shared";
+import type { McpServerConfig, McpServerInfo, ModelListResult, ProviderConfig, ProviderProfile } from "@agent-platform/shared";
 import { ModelPane } from "./settings/ModelPane";
 import { McpPane } from "./settings/McpPane";
 import { ProfileEditDialog } from "./settings/ProfileEditDialog";
@@ -42,7 +42,7 @@ interface SettingsDialogProps {
     baseUrl?: string;
     profileName?: string;
     apiKey?: string;
-  }) => Promise<{ models: string[]; error?: string }>;
+  }) => Promise<ModelListResult>;
   getMcp: () => Promise<McpServerInfo[]>;
   saveMcp: (servers: Record<string, McpServerConfig>) => Promise<McpServerInfo[]>;
 }

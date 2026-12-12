@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import type { ModelListResult } from "@agent-platform/shared";
 import { Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -22,7 +23,7 @@ interface ProfileEditDialogProps {
     baseUrl?: string;
     profileName?: string;
     apiKey?: string;
-  }) => Promise<{ models: string[]; error?: string }>;
+  }) => Promise<ModelListResult>;
   onPatchDraft: (patch: Partial<ProfileRow>) => void;
   onApiKeyChange: (value: string) => void;
   onSave: () => void;

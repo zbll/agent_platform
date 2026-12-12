@@ -41,6 +41,8 @@ export interface ContextStatsInput {
   tools: unknown;
   /** 系统提示；当前实现为空。 */
   systemPrompt?: string;
+  /** provider 模型列表返回的上下文窗口；缺省时按模型名推断。 */
+  contextWindow?: number;
 }
 
 const MESSAGE_OVERHEAD = 4;
@@ -52,7 +54,10 @@ export function computeContextStats(input: ContextStatsInput): ContextStats {
   const toolTokens = countTokens(JSON.stringify(input.tools ?? []));
   const systemTokens = countTokens(input.systemPrompt ?? "");
 
-  const contextWindow = contextWindowFor(input.model);
+  const contextWindow =
+    input.contextWindow && input.contextWindow > 0
+      ? input.contextWindow
+      : contextWindowFor(input.model);
   const percent = (tokens: number) =>
     contextWindow > 0 ? Math.min(100, Math.round((tokens / contextWindow) * 10_000) / 100) : 0;
 

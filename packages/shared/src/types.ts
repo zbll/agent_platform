@@ -242,6 +242,17 @@ export interface McpServerInfo {
   config?: McpServerConfig;
 }
 
+/**
+ * 模型列表拉取结果。
+ * `contextWindows` 为 provider 在 `/models` 中返回的上下文窗口（按模型 id）；
+ * 并非所有 provider 都提供，缺失时前端/后端回退到按模型名推断。
+ */
+export interface ModelListResult {
+  models: string[];
+  contextWindows?: Record<string, number>;
+  error?: string;
+}
+
 /** 上下文占用的一个分类（消息 / 工具定义 / 系统提示）。 */
 export interface ContextCategory {
   key: "messages" | "tools" | "system";

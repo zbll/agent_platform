@@ -5,6 +5,7 @@ import type {
   ContextStats,
   McpServerConfig,
   McpServerInfo,
+  ModelListResult,
   PendingAction,
   ProviderConfig,
   ProviderProfile,
@@ -475,7 +476,7 @@ export function useAgent() {
   }, []);
 
   const listModels = useCallback(
-    async (params: { provider: string; baseUrl?: string; profileName?: string; apiKey?: string }) => {
+    async (params: { provider: string; baseUrl?: string; profileName?: string; apiKey?: string }): Promise<ModelListResult> => {
       const client = clientRef.current;
       if (!client) throw new Error("未连接 core");
       return client.listModels(params);

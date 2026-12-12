@@ -2,6 +2,7 @@ import type {
   ContextStats,
   McpServerConfig,
   McpServerInfo,
+  ModelListResult,
   ProviderConfig,
   ProviderProfile,
   ResumeDecision,
@@ -194,8 +195,8 @@ export class AgentClient {
     baseUrl?: string;
     profileName?: string;
     apiKey?: string;
-  }): Promise<{ models: string[]; error?: string }> {
-    return this.request("models.list", params) as Promise<{ models: string[]; error?: string }>;
+  }): Promise<ModelListResult> {
+    return this.request("models.list", params) as Promise<ModelListResult>;
   }
 
   /** 列出已配置的 MCP server 及连接状态、配置。 */

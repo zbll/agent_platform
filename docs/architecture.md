@@ -280,7 +280,7 @@ graph TB
 | `config.get` / `config.check` | — | 读取当前配置（不回传 key）/ 检查凭据是否就绪 |
 | `config.saveProfiles` | `{ profiles, active, keys? }` | 保存多套 provider 配置档并激活（key 加密落盘） |
 | `config.activate` | `{ name }` | 切换激活的配置档（即时生效） |
-| `models.list` | `{ provider, baseUrl?, profileName?, apiKey? }` | 从 Base URL 拉取模型名列表（`apiKey` 用于设置页校验尚未保存的 key，优先于该档已存 key） |
+| `models.list` | `{ provider, baseUrl?, profileName?, apiKey? }` | 拉取模型名列表与 provider 返回的上下文窗口（`context_window` 等字段）；`apiKey` 用于设置页校验尚未保存的 key，优先于该档已存 key |
 | `mcp.list` / `mcp.set` | — / `{ servers }` | 查询状态 / 替换 `[mcp.servers]` 并重连 |
 
 后端 → 前端（事件流）：

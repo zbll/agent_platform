@@ -46,7 +46,7 @@ export default function App() {
           activeModel={agent.activeModel}
           configRevision={agent.configRevision}
           context={agent.context}
-          onRefreshContext={() => void agent.refreshContext()}
+          onRefreshContext={agent.refreshContext}
           onSelectModel={(m) => void agent.selectModel(m)}
           listModels={agent.listModels}
         />
