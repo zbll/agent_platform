@@ -6,6 +6,7 @@
   "scripts": {
     "core": "bun run --cwd apps/core start",
     "desktop": "bun run --cwd apps/desktop dev",
+    "sidecar": "bun run --cwd apps/core build:sidecar",
     "test": "bun test"
   },
   "devDependencies": {

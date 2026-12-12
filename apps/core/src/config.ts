@@ -31,6 +31,11 @@ export interface AppConfig {
   port: number;
   /** 核心数据库路径。 */
   dbPath: string;
+  /**
+   * WS 握手 token（由桌面壳经环境变量注入）。未设置时不校验——仅限本机开发，
+   * 打包后的 sidecar 由壳生成随机 token 并注入同一份给 WebView。
+   */
+  wsToken?: string;
 }
 
 /** 持久化的 `[model]` 段（当前生效档 + active 指针）。 */
@@ -201,5 +206,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, file?: Persiste
     host: env.AGENT_HOST ?? "127.0.0.1",
     port,
     dbPath: env.AGENT_DB_PATH ?? DEFAULT_DB_PATH,
+    wsToken: env.AGENT_WS_TOKEN?.trim() || undefined,
   };
 }

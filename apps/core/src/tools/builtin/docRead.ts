@@ -86,8 +86,11 @@ async function extractText(path: string, buf: Buffer): Promise<{ format: string;
     }
 
     case "xlsx": {
-      const readXlsxFile = (await import("read-excel-file")).default;
-      const rows = (await readXlsxFile(buf)) as unknown[][];
+      // v9 没有根导出（exports 只暴露子路径），且默认导出已改为返回全部 sheet
+      // （[{ sheet, data }]）；`readSheet` 直接返回首个 sheet 的行数组。
+      // universal 构建接收 ArrayBuffer/ArrayBufferView，Buffer 即是 Uint8Array。
+      const { readSheet } = await import("read-excel-file/universal");
+      const rows = (await readSheet(new Uint8Array(buf))) as unknown[][];
       const text = rows
         .map((row) => row.map((cell) => (cell == null ? "" : String(cell))).join("\t"))
         .join("\n");

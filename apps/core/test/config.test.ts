@@ -82,6 +82,11 @@ describe("配置文件", () => {
     expect(envWins.provider).toBe("ollama");
     expect(envWins.model).toBe("qwen2.5");
   });
+
+  it("AGENT_WS_TOKEN 读取并去除首尾空白", () => {
+    expect(loadConfig({ AGENT_WS_TOKEN: "  abc  " }).wsToken).toBe("abc");
+    expect(loadConfig({}).wsToken).toBeUndefined();
+  });
 });
 
 describe("applyProfiles 热切换", () => {

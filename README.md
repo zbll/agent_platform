@@ -33,6 +33,7 @@ bun run desktop    # 启动前端 dev server（http://localhost:5173）
 | `AGENT_DB_PATH` | `~/.agent-platform/agent.db` | 会话与 checkpoint 持久化路径 |
 | `AGENT_CONFIG_PATH` | `~/.agent-platform/config.toml` | 配置文件（设置页写入 provider/配置档等；API key 加密落盘 `api_key_enc`） |
 | `AGENT_HOST` / `AGENT_PORT` | `127.0.0.1` / `8765` | WS 服务监听地址 |
+| `AGENT_WS_TOKEN` | 无 | WS 握手 token；设置后要求客户端带同一 token（`?token=` 或 `x-agent-token` 头），由桌面壳注入。`/healthz` 始终公开 |
 
 > API key 不再从环境变量读取：在设置页对应配置档填入，以 AES-GCM 密文保存在 `config.toml`。
 
@@ -78,6 +79,24 @@ AGENT_BASE_URL=https://api.deepseek.com AGENT_API_KEY=sk-xxxx \
 bun script/deepseek-smoke.ts
 ```
 
+### 构建 sidecar（M3 前置）
+
+```bash
+bun run sidecar        # 产出 apps/core/dist/agent-core(.exe)
+```
+
+产物是 `bun build --compile` 的无依赖单文件可执行，供 Tauri 壳以 sidecar 方式拉起。
+实跑可用环境变量隔离配置与数据库，并注入握手 token：
+
+```bash
+AGENT_CONFIG_PATH=/tmp/ap/config.toml AGENT_DB_PATH=/tmp/ap/agent.db \
+AGENT_WS_TOKEN=your-token ./apps/core/dist/agent-core
+```
+
+前端开发期如需 token，设置 `VITE_AGENT_TOKEN`；桌面壳后续把同一 token 注入 WebView 的
+`window.__AGENT_WS_TOKEN__`。注意 MCP server 的 `command` 仍按 PATH 查找（如 `bun`），
+随壳分发时需改为随包携带的运行时或绝对路径。
+
 ## 里程碑
 
 - [x] M1 workspace + shared 协议
@@ -91,5 +110,6 @@ bun script/deepseek-smoke.ts
 - [x] M4 澄清（`ask_user`，独立 ask 节点 interrupt）+ 会话级免审批（按工具名）
 - [x] M4 多套 provider 配置档（列表切换）+ 模型名在聊天输入框右下角从 Base URL 动态拉取选择
 - [x] M4 MCP 服务启用/停用
-- [ ] M3 剩余：Tauri 桌面壳 + sidecar 打包链路
+- [x] M3 前置：sidecar 单文件编译 + WS 握手 token 鉴权
+- [ ] M3 剩余：Tauri 桌面壳 + sidecar 打包链路（壳启动/监督、token 注入 WebView）
 - [ ] M4 剩余：MCP http/sse 与 `.mcp.json` 沿用

@@ -86,7 +86,7 @@ describe("文件与文档工具", () => {
     }
   });
 
-  it("doc_read 抽取 txt/docx/pptx 文本，拒绝不支持的格式", async () => {
+  it("doc_read 抽取 txt/docx/xlsx/pptx 文本，拒绝不支持的格式", async () => {
     const ws = await mkdtemp(join(tmpdir(), "ap-tools-"));
     try {
       await writeFile(join(ws, "note.txt"), "纯文本内容");
@@ -108,6 +108,35 @@ describe("文件与文档工具", () => {
       const d = (await run("doc_read", { path: "a.docx" }, ws)) as { format: string; text: string };
       expect(d.format).toBe("docx");
       expect(d.text).toContain("hello docx");
+
+      // xlsx：最小工作簿，走 read-excel-file/universal（v9 无根导出）
+      const xlsx = new JSZip();
+      xlsx.file(
+        "[Content_Types].xml",
+        '<?xml version="1.0"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/></Types>',
+      );
+      xlsx.file(
+        "_rels/.rels",
+        '<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>',
+      );
+      xlsx.file(
+        "xl/workbook.xml",
+        '<?xml version="1.0"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="Sheet1" sheetId="1" r:id="rId1"/></sheets></workbook>',
+      );
+      xlsx.file(
+        "xl/_rels/workbook.xml.rels",
+        '<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/></Relationships>',
+      );
+      xlsx.file(
+        "xl/worksheets/sheet1.xml",
+        '<?xml version="1.0"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData><row r="1"><c r="A1" t="inlineStr"><is><t>姓名</t></is></c><c r="B1" t="inlineStr"><is><t>分数</t></is></c></row><row r="2"><c r="A2" t="inlineStr"><is><t>张三</t></is></c><c r="B2"><v>90</v></c></row></sheetData></worksheet>',
+      );
+      await writeFile(join(ws, "c.xlsx"), Buffer.from(await xlsx.generateAsync({ type: "nodebuffer" })));
+      const x = (await run("doc_read", { path: "c.xlsx" }, ws)) as { format: string; text: string };
+      expect(x.format).toBe("xlsx");
+      expect(x.text).toContain("姓名");
+      expect(x.text).toContain("张三");
+      expect(x.text).toContain("90");
 
       // pptx：jszip + <a:t> 正则抽取
       const pptx = new JSZip();

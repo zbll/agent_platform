@@ -2,7 +2,14 @@
 // 用法: 先 `bun run core`，再 `bun script/smoke.mjs`
 // 也验证 token 流式事件（mock 默认文本答复分片 4 字符输出，脚本逐条打印）。
 
-const URL_ = process.env.AGENT_URL ?? "ws://127.0.0.1:8765";
+const BASE_URL = process.env.AGENT_URL ?? "ws://127.0.0.1:8765";
+// core 设置 AGENT_WS_TOKEN 时，握手需带同一 token（查询参数，浏览器/脚本同法）。
+const TOKEN = process.env.AGENT_WS_TOKEN?.trim();
+const URL_ = TOKEN ? (() => {
+  const u = new URL(BASE_URL);
+  u.searchParams.set("token", TOKEN);
+  return u.toString();
+})() : BASE_URL;
 
 const ws = new WebSocket(URL_);
 await new Promise((resolve, reject) => {
@@ -64,7 +71,7 @@ function watch(sessionId) {
 const watchSessions = new Map();
 
 try {
-  console.log("连上", URL_);
+  console.log("连上", BASE_URL);
   const tools = await call("tools.list", {});
   console.log("可用工具:", tools.map((t) => `${t.name}(${t.risk})`).join(", "));
 

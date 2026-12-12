@@ -41,6 +41,24 @@ export interface AgentClientOptions {
   onclose?: () => void;
 }
 
+/**
+ * 握手 token：桌面壳启动 sidecar 后把随机 token 注入 WebView（`__AGENT_WS_TOKEN__`）；
+ * 浏览器开发期可用 `VITE_AGENT_TOKEN` 覆盖。core 未设置 token 时传了也无妨。
+ */
+function resolveToken(): string | undefined {
+  const injected = (globalThis as { __AGENT_WS_TOKEN__?: unknown }).__AGENT_WS_TOKEN__;
+  if (typeof injected === "string" && injected.trim()) return injected.trim();
+  return (import.meta.env?.VITE_AGENT_TOKEN as string | undefined)?.trim() || undefined;
+}
+
+/** 浏览器 WebSocket 不能自定义请求头，token 只能挂查询参数（与 core 的握手校验对应）。 */
+function withToken(url: string, token: string | undefined): string {
+  if (!token) return url;
+  const u = new URL(url);
+  u.searchParams.set("token", token);
+  return u.toString();
+}
+
 export class AgentClient {
   /** 单条请求的超时（毫秒）：旧版 core 未实现的方法不会回包，避免 UI 永久挂起。 */
   private static readonly REQUEST_TIMEOUT_MS = 10_000;
@@ -55,7 +73,7 @@ export class AgentClient {
   constructor(opts: AgentClientOptions = {}) {
     // 默认连本机 core；开发/多实例可用 VITE_AGENT_URL 覆盖。
     const envUrl = (import.meta.env?.VITE_AGENT_URL as string | undefined)?.trim();
-    this.url = opts.url ?? envUrl ?? "ws://127.0.0.1:8765";
+    this.url = withToken(opts.url ?? envUrl ?? "ws://127.0.0.1:8765", resolveToken());
     this.onEvent = opts.onEvent;
   }
 

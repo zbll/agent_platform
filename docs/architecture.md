@@ -90,7 +90,7 @@ graph TB
 
 通信链路：**前端 ⇄ (WebSocket, 127.0.0.1) ⇄ bun sidecar**。Rust 壳负责启动 sidecar 并注入鉴权 token；业务数据不经过 Rust，避免高频事件流在进程间反复拷贝。
 
-安全边界：sidecar 只监听 loopback，握手校验随机 token（由 Rust 经环境变量注入，不暴露在命令行参数上，防本机 `ps` 窥探）。
+安全边界：sidecar 只监听 loopback；握手校验随机 token（由壳经环境变量 `AGENT_WS_TOKEN` 注入，不暴露在命令行参数上，防本机 `ps` 窥探）。客户端以 `?token=` 查询参数或 `x-agent-token` 头携带同一 token，服务端常量时间比较；`/healthz` 保持公开供壳探测就绪。未设置 token 时不校验，仅限本机开发。
 
 ---
 
@@ -261,19 +261,19 @@ graph TB
 
 ## 9. 前后端协议与事件流
 
-协议：`apps/core/src/server/protocol.ts` 定义 **JSON-RPC over WebSocket**，消息体用 Zod 校验。
+协议：`packages/shared/src/protocol.ts` 定义 **JSON-RPC over WebSocket**，消息体用 Zod 校验。
 
 前端 → 后端：
 
 | method | 入参 | 说明 |
 |---|---|---|
-| `session.create` | `{ workspace? }` | 新建会话，返回 `session_id` |
+| `session.create` | `{ workspace? }` | 新建会话，返回会话元数据（`id`） |
 | `session.list` / `session.get` | | 会话管理 |
-| `session.update` | `{ session_id, title?, pinned? }` | 重命名 / 置顶 |
-| `session.delete` | `{ session_id }` | 删除会话（含其 checkpoint） |
-| `run.invoke` | `{ session_id, content }` | 发起一轮 agent 运行 |
-| `run.resume` | `{ session_id, decision }`，`decision.kind` 为 `tool_approval`（`allows`/`always`）或 `ask_user`（`answer`） | 恢复 interrupt（审批/澄清） |
-| `run.cancel` | `{ session_id }` | 中止 |
+| `session.update` | `{ sessionId, title?, pinned? }` | 重命名 / 置顶 |
+| `session.delete` | `{ sessionId }` | 删除会话（含其 checkpoint） |
+| `run.invoke` | `{ sessionId, content }` | 发起一轮 agent 运行 |
+| `run.resume` | `{ sessionId, decision }`，`decision.kind` 为 `tool_approval`（`allows`/`always`）或 `ask_user`（`answer`） | 恢复 interrupt（审批/澄清） |
+| `run.cancel` | `{ sessionId }` | 中止 |
 | `config.get` / `config.check` | 设置读取与凭据检查 | 配置管理 |
 | `config.saveProfiles` | `{ profiles, active, keys? }` | 保存多套 provider 配置档并激活（key 加密落盘） |
 | `config.activate` | `{ name }` | 切换激活的配置档（即时生效） |
@@ -343,7 +343,7 @@ agent_platform/
 |---|---|---|
 | **M1 核心 loop（纯 bun，无 UI）** | Provider 抽象 + chat 节点 + react 子图 + 1 个工具（`web_fetch`）+ MemorySaver + 本地 WS 服务与协议 | 命令行 `bun run core` 起服务；用 curl/ws 客户端发消息，能看到 token 流与工具调用；`interrupt` 后可 resume |
 | **M2 可用的 agent** | 真实 provider 接入（`@langchain/openai`/`anthropic`/`ollama`，OpenAI 兼容已用 DeepSeek 验证）；`BunSqliteCheckpointer`（bun:sqlite）+ 会话索引；跨实例/重启恢复测试；配置 TOML 化 + MCP v1（stdio） | 多会话持久化可恢复；审批流程完整；核心单测+图集成测试过 |
-| **M3 桌面壳 + UI** | Tauri 工程搭建；前端会话列表/聊天/工具卡片/审批抽屉；sidecar 打包链路 | 双击 .app 能完成一轮"搜索→汇总→写文件"全流程 |
+| **M3 桌面壳 + UI** | Tauri 工程搭建；前端会话列表/聊天/工具卡片/审批抽屉；sidecar 打包链路（单文件编译与 WS token 鉴权已完成） | 双击 .app 能完成一轮"搜索→汇总→写文件"全流程 |
 | **M4 生态扩展** | 多套 provider 配置档 + 模型在聊天右下角选择；MCP 服务启用/停用；AskUser/澄清；会话级免审批（均已实现）；MCP http/sse 与 `.mcp.json` 沿用（待做） | 多档切换 / 模型选择 / 启停可用；`.mcp.json` 待做 |
 | **M5 发布** | 打包、签名（必要时公证）、更新通道、首次引导（配 key/工作区） | 干净机器可安装即用 |
 
