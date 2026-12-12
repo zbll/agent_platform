@@ -1,7 +1,9 @@
 import { useEffect, useState } from "react";
-import { Plus, Trash2 } from "lucide-react";
+import type { ReactNode } from "react";
+import { Plus, Pencil, Trash2, Cpu, Plug } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Badge } from "@/components/ui/badge";
 import {
   Dialog,
   DialogContent,
@@ -20,7 +22,7 @@ const PROVIDERS: { value: string; label: string; hint: string }[] = [
   { value: "ollama", label: "Ollama（本地）", hint: "无需 key" },
 ];
 
-/** 设置页里一条 provider 配置档的编辑形态（字段全用字符串便于 Input 绑定）。 */
+/** provider 配置档的编辑形态（字段全字符串便于 Input 绑定）。 */
 interface ProfileRow {
   name: string;
   provider: string;
@@ -29,22 +31,35 @@ interface ProfileRow {
   apiKeyEnvName: string;
 }
 
-/** 设置页里一行 MCP server 的编辑形态。 */
-interface ServerRow {
+/** MCP 服务的编辑/展示形态。 */
+interface McpRow {
   key: string;
   name: string;
   command: string;
   args: string;
-  status?: "connected" | "error";
+  enabled: boolean;
+  status?: "connected" | "error" | "disabled";
   tools: number;
   error?: string;
+}
+
+interface McpDraft {
+  name: string;
+  command: string;
+  args: string;
+  enabled: boolean;
 }
 
 interface SettingsDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   getConfig: () => Promise<ProviderConfig>;
-  saveProfiles: (input: { profiles: ProviderProfile[]; active: string; apiKey?: string }) => Promise<ProviderConfig>;
+  saveProfiles: (input: {
+    profiles: ProviderProfile[];
+    active: string;
+    apiKey?: string;
+    keys?: Record<string, string>;
+  }) => Promise<ProviderConfig>;
   checkConfig: () => Promise<{ ok: boolean; message: string }>;
   listModels: (params: {
     provider: string;
@@ -56,33 +71,50 @@ interface SettingsDialogProps {
   saveMcp: (servers: Record<string, McpServerConfig>) => Promise<McpServerInfo[]>;
 }
 
+type Tab = "model" | "mcp";
+
 const field =
   "h-8 rounded-md border border-input bg-background px-2.5 text-sm outline-none focus:border-ring focus:ring-2 focus:ring-ring/50";
 
-/** 设置页：多套 provider 配置档（可切换）+ MCP 服务，保存即生效。 */
+const toProfiles = (rows: ProfileRow[]): ProviderProfile[] =>
+  rows.map((p) => ({
+    name: p.name.trim(),
+    provider: p.provider,
+    model: p.model.trim(),
+    baseUrl: p.baseUrl.trim() || undefined,
+    apiKeyEnvName: p.apiKeyEnvName.trim() || undefined,
+  }));
+
+const mcpRowFromInfo = (s: McpServerInfo): McpRow => ({
+  key: s.name,
+  name: s.name,
+  command: s.config?.command ?? "",
+  args: (s.config?.args ?? []).join(" "),
+  enabled: s.config?.enabled !== false,
+  status: s.status,
+  tools: s.tools,
+  error: s.error,
+});
+
+/** 设置页：左侧大类（模型 / MCP 服务），右侧对应内容。 */
 export function SettingsDialog(props: SettingsDialogProps) {
   const { open, onOpenChange, getConfig, saveProfiles, checkConfig, listModels, getMcp, saveMcp } = props;
+  const [tab, setTab] = useState<Tab>("model");
   const [profiles, setProfiles] = useState<ProfileRow[]>([]);
-  const [editIndex, setEditIndex] = useState(0);
   const [activeName, setActiveName] = useState<string | null>(null);
-  const [apiKey, setApiKey] = useState("");
   const [keySet, setKeySet] = useState(false);
-  const [models, setModels] = useState<string[]>([]);
-  const [modelsLoading, setModelsLoading] = useState(false);
-  const [modelsError, setModelsError] = useState<string | null>(null);
-  const [rows, setRows] = useState<ServerRow[]>([]);
+  const [mcpRows, setMcpRows] = useState<McpRow[]>([]);
   const [notice, setNotice] = useState<{ kind: "ok" | "err"; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
 
-  const cur = profiles[editIndex];
+  // 二级编辑弹窗
+  const [profileEdit, setProfileEdit] = useState<{ index: number; draft: ProfileRow; apiKey: string } | null>(null);
+  const [mcpEdit, setMcpEdit] = useState<{ key: string; isNew: boolean; draft: McpDraft } | null>(null);
+  const [models, setModels] = useState<string[]>([]);
+  const [modelsLoading, setModelsLoading] = useState(false);
+  const [modelsError, setModelsError] = useState<string | null>(null);
 
-  /** 从 Base URL 拉取模型列表（默认按当前编辑的配置档）。失败只提示，不影响手输。 */
-  const fetchModels = async (
-    p = cur?.provider ?? "mock",
-    b = cur?.baseUrl ?? "",
-    key = apiKey,
-    envName = cur?.apiKeyEnvName ?? "AGENT_API_KEY",
-  ) => {
+  const fetchModels = async (p: string, b: string, key: string, envName: string) => {
     setModelsLoading(true);
     setModelsError(null);
     try {
@@ -101,12 +133,12 @@ export function SettingsDialog(props: SettingsDialogProps) {
     }
   };
 
-  // 打开时预填配置档与 MCP 服务
+  // 打开时载入配置档与 MCP 服务
   useEffect(() => {
     if (!open) return;
     let alive = true;
     setNotice(null);
-    setApiKey("");
+    setTab("model");
     getConfig()
       .then((c) => {
         if (!alive) return;
@@ -129,30 +161,13 @@ export function SettingsDialog(props: SettingsDialogProps) {
           baseUrl: p.baseUrl ?? "",
           apiKeyEnvName: p.apiKeyEnvName ?? "AGENT_API_KEY",
         }));
-        const idx = Math.max(0, list.findIndex((r) => r.name === c.activeName));
         setProfiles(list);
-        setEditIndex(idx);
-        setActiveName(c.activeName ?? list[idx]?.name ?? null);
+        setActiveName(c.activeName ?? list[0]?.name ?? null);
         setKeySet(c.keySet);
-        const r = list[idx];
-        if (r) void fetchModels(r.provider, r.baseUrl, "", r.apiKeyEnvName);
       })
       .catch((e) => alive && setNotice({ kind: "err", text: (e as Error).message }));
     getMcp()
-      .then((list) => {
-        if (!alive) return;
-        setRows(
-          list.map((s) => ({
-            key: s.name,
-            name: s.name,
-            command: s.config?.command ?? "",
-            args: (s.config?.args ?? []).join(" "),
-            status: s.status,
-            tools: s.tools,
-            error: s.error,
-          })),
-        );
-      })
+      .then((list) => alive && setMcpRows(list.map(mcpRowFromInfo)))
       .catch((e) => alive && setNotice({ kind: "err", text: (e as Error).message }));
     return () => {
       alive = false;
@@ -160,37 +175,79 @@ export function SettingsDialog(props: SettingsDialogProps) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
 
-  const setField = (patch: Partial<ProfileRow>) =>
-    setProfiles((ps) => ps.map((p, i) => (i === editIndex ? { ...p, ...patch } : p)));
+  /* ---------------- 模型配置档 ---------------- */
 
-  const selectProfile = (index: number) => {
-    setEditIndex(index);
-    const r = profiles[index];
-    if (r) void fetchModels(r.provider, r.baseUrl, apiKey, r.apiKeyEnvName);
+  const persistProfiles = async (nextRows: ProfileRow[], active: string, keys?: Record<string, string>) => {
+    const c = await saveProfiles({ profiles: toProfiles(nextRows), active, keys });
+    setProfiles(nextRows);
+    setActiveName(c.activeName ?? active);
+    setKeySet(c.keySet);
+    setNotice({ kind: "ok", text: `已保存，当前生效：${c.activeName ?? active}` });
   };
 
-  const newProfile = () => {
-    const row: ProfileRow = {
-      name: `配置${profiles.length + 1}`,
-      provider: "mock",
-      model: "mock-default",
-      baseUrl: "",
-      apiKeyEnvName: "AGENT_API_KEY",
-    };
-    setProfiles((ps) => [...ps, row]);
-    const idx = profiles.length;
-    setEditIndex(idx);
-    void fetchModels("mock", "", apiKey, "AGENT_API_KEY");
+  const activate = async (name: string) => {
+    if (name === activeName) return;
+    setBusy(true);
+    setNotice(null);
+    try {
+      await persistProfiles(profiles, name);
+    } catch (e) {
+      setNotice({ kind: "err", text: (e as Error).message });
+    } finally {
+      setBusy(false);
+    }
   };
 
-  const deleteProfile = () => {
-    if (profiles.length <= 1) return;
-    const next = profiles.filter((_, i) => i !== editIndex);
-    const idx = Math.max(0, editIndex - 1);
-    setProfiles(next);
-    setEditIndex(idx);
-    const r = next[idx];
-    if (r) void fetchModels(r.provider, r.baseUrl, apiKey, r.apiKeyEnvName);
+  const openProfileEdit = (index: number) => {
+    const draft: ProfileRow =
+      index >= 0
+        ? { ...profiles[index] }
+        : { name: `配置${profiles.length + 1}`, provider: "mock", model: "mock-default", baseUrl: "", apiKeyEnvName: "AGENT_API_KEY" };
+    setProfileEdit({ index, draft, apiKey: "" });
+    void fetchModels(draft.provider, draft.baseUrl, "", draft.apiKeyEnvName);
+  };
+
+  const patchDraft = (patch: Partial<ProfileRow>) =>
+    setProfileEdit((pe) => (pe ? { ...pe, draft: { ...pe.draft, ...patch } } : pe));
+
+  const saveProfileEdit = async () => {
+    if (!profileEdit) return;
+    const { index, draft, apiKey } = profileEdit;
+    const name = draft.name.trim();
+    if (!name) return setNotice({ kind: "err", text: "配置档名称不能为空" });
+    if (!draft.model.trim()) return setNotice({ kind: "err", text: "模型名不能为空" });
+    if (profiles.some((p, i) => i !== index && p.name.trim() === name)) {
+      return setNotice({ kind: "err", text: `配置档名称重复：${name}` });
+    }
+    const nextRows = index >= 0 ? profiles.map((p, i) => (i === index ? { ...draft, name } : p)) : [...profiles, { ...draft, name }];
+    const active = activeName && nextRows.some((p) => p.name === activeName) ? activeName : nextRows[0]!.name;
+    setBusy(true);
+    setNotice(null);
+    try {
+      const keys = apiKey ? { [name]: apiKey } : undefined;
+      await persistProfiles(nextRows, active, keys);
+      setProfileEdit(null);
+    } catch (e) {
+      setNotice({ kind: "err", text: (e as Error).message });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const deleteProfileEdit = async () => {
+    if (!profileEdit || profiles.length <= 1) return;
+    const nextRows = profiles.filter((_, i) => i !== profileEdit.index);
+    const active = activeName && nextRows.some((p) => p.name === activeName) ? activeName : nextRows[0]!.name;
+    setBusy(true);
+    setNotice(null);
+    try {
+      await persistProfiles(nextRows, active);
+      setProfileEdit(null);
+    } catch (e) {
+      setNotice({ kind: "err", text: (e as Error).message });
+    } finally {
+      setBusy(false);
+    }
   };
 
   const doCheck = async () => {
@@ -206,77 +263,11 @@ export function SettingsDialog(props: SettingsDialogProps) {
     }
   };
 
-  const doSave = async () => {
-    if (profiles.length === 0) {
-      setNotice({ kind: "err", text: "至少需要一个配置档" });
-      return;
-    }
-    const seen = new Set<string>();
-    for (const p of profiles) {
-      const name = p.name.trim();
-      if (!name) {
-        setNotice({ kind: "err", text: "配置档名称不能为空" });
-        return;
-      }
-      if (seen.has(name)) {
-        setNotice({ kind: "err", text: `配置档名称重复：${name}` });
-        return;
-      }
-      seen.add(name);
-      if (!p.model.trim()) {
-        setNotice({ kind: "err", text: `配置档「${name}」的模型名为空` });
-        return;
-      }
-    }
-    const active = (profiles[editIndex]?.name ?? "").trim();
-    const payload: ProviderProfile[] = profiles.map((p) => ({
-      name: p.name.trim(),
-      provider: p.provider,
-      model: p.model.trim(),
-      baseUrl: p.baseUrl.trim() || undefined,
-      apiKeyEnvName: p.apiKeyEnvName.trim() || undefined,
-    }));
-    setBusy(true);
-    setNotice(null);
-    try {
-      const c = await saveProfiles({ profiles: payload, active, apiKey: apiKey || undefined });
-      setActiveName(c.activeName ?? active);
-      setKeySet(c.keySet);
-      setApiKey("");
-      const hint =
-        c.provider === "mock" || c.provider === "ollama"
-          ? `已保存 ${payload.length} 个配置档，当前「${active}」已生效（该 provider 不校验凭据）`
-          : c.keySet
-            ? `已保存 ${payload.length} 个配置档，当前「${active}」已生效`
-            : `已保存 ${payload.length} 个配置档，当前「${active}」已生效，但 key 尚未配置`;
-      setNotice({ kind: "ok", text: hint });
-    } catch (e) {
-      setNotice({ kind: "err", text: (e as Error).message });
-    } finally {
-      setBusy(false);
-    }
-  };
+  /* ---------------- MCP 服务 ---------------- */
 
-  const patchRow = (key: string, patch: Partial<ServerRow>) =>
-    setRows((rs) => rs.map((r) => (r.key === key ? { ...r, ...patch } : r)));
-
-  const doSaveMcp = async () => {
-    const names = new Set<string>();
-    for (const r of rows) {
-      const name = r.name.trim();
-      if (!name) continue;
-      if (!r.command.trim()) {
-        setNotice({ kind: "err", text: `MCP 服务「${name}」缺少命令` });
-        return;
-      }
-      if (names.has(name)) {
-        setNotice({ kind: "err", text: `MCP 服务名重复：${name}` });
-        return;
-      }
-      names.add(name);
-    }
+  const persistMcp = async (nextRows: McpRow[]) => {
     const servers: Record<string, McpServerConfig> = {};
-    for (const r of rows) {
+    for (const r of nextRows) {
       const name = r.name.trim();
       if (!name) continue;
       const args = r.args.trim();
@@ -284,30 +275,26 @@ export function SettingsDialog(props: SettingsDialogProps) {
         type: "stdio",
         command: r.command.trim(),
         args: args ? args.split(/\s+/).filter(Boolean) : undefined,
+        enabled: r.enabled,
       };
     }
+    const list = await saveMcp(servers);
+    setMcpRows(list.map(mcpRowFromInfo));
+    const errors = list.filter((s) => s.status === "error");
+    setNotice({
+      kind: errors.length ? "err" : "ok",
+      text: errors.length
+        ? `已保存；失败: ${errors.map((e) => `${e.name}(${e.error})`).join("、")}`
+        : `已保存：${list.map((s) => `${s.name}(${s.status === "disabled" ? "停用" : `${s.tools} 工具`})`).join("、")}`,
+    });
+  };
+
+  const toggleMcp = async (key: string) => {
+    const nextRows = mcpRows.map((r) => (r.key === key ? { ...r, enabled: !r.enabled } : r));
     setBusy(true);
     setNotice(null);
     try {
-      const list = await saveMcp(servers);
-      setRows(
-        list.map((s) => ({
-          key: s.name,
-          name: s.name,
-          command: s.config?.command ?? "",
-          args: (s.config?.args ?? []).join(" "),
-          status: s.status,
-          tools: s.tools,
-          error: s.error,
-        })),
-      );
-      const errors = list.filter((s) => s.status === "error");
-      setNotice({
-        kind: errors.length ? "err" : "ok",
-        text: errors.length
-          ? `已保存；${list.length - errors.length} 个连接成功，失败: ${errors.map((e) => `${e.name}(${e.error})`).join("、")}`
-          : `已保存并重连：${list.map((s) => `${s.name}(${s.tools} 个工具)`).join("、")}`,
-      });
+      await persistMcp(nextRows);
     } catch (e) {
       setNotice({ kind: "err", text: (e as Error).message });
     } finally {
@@ -315,216 +302,342 @@ export function SettingsDialog(props: SettingsDialogProps) {
     }
   };
 
+  const openMcpEdit = (key: string) => {
+    const row = mcpRows.find((r) => r.key === key);
+    const draft: McpDraft = row
+      ? { name: row.name, command: row.command, args: row.args, enabled: row.enabled }
+      : { name: "", command: "", args: "", enabled: true };
+    setMcpEdit({ key: row ? key : `new-${Date.now()}`, isNew: !row, draft });
+  };
+
+  const patchMcpDraft = (patch: Partial<McpDraft>) =>
+    setMcpEdit((me) => (me ? { ...me, draft: { ...me.draft, ...patch } } : me));
+
+  const saveMcpEdit = async () => {
+    if (!mcpEdit) return;
+    const name = mcpEdit.draft.name.trim();
+    if (!name) return setNotice({ kind: "err", text: "服务名不能为空" });
+    if (!mcpEdit.draft.command.trim()) return setNotice({ kind: "err", text: "命令不能为空" });
+    if (mcpRows.some((r) => r.key !== mcpEdit.key && r.name.trim() === name)) {
+      return setNotice({ kind: "err", text: `服务名重复：${name}` });
+    }
+    const newRow: McpRow = {
+      key: mcpEdit.key,
+      name,
+      command: mcpEdit.draft.command,
+      args: mcpEdit.draft.args,
+      enabled: mcpEdit.draft.enabled,
+      tools: 0,
+    };
+    const nextRows = mcpEdit.isNew ? [...mcpRows, newRow] : mcpRows.map((r) => (r.key === mcpEdit.key ? { ...r, ...newRow } : r));
+    setBusy(true);
+    setNotice(null);
+    try {
+      await persistMcp(nextRows);
+      setMcpEdit(null);
+    } catch (e) {
+      setNotice({ kind: "err", text: (e as Error).message });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const deleteMcpEdit = async () => {
+    if (!mcpEdit || mcpEdit.isNew) return;
+    const nextRows = mcpRows.filter((r) => r.key !== mcpEdit.key);
+    setBusy(true);
+    setNotice(null);
+    try {
+      await persistMcp(nextRows);
+      setMcpEdit(null);
+    } catch (e) {
+      setNotice({ kind: "err", text: (e as Error).message });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  /* ---------------- 渲染 ---------------- */
+
+  const statusBadge = (r: McpRow) => {
+    if (!r.enabled) return <Badge variant="outline">已停用</Badge>;
+    if (r.status === "connected") return <Badge variant="secondary">已连接 · {r.tools} 工具</Badge>;
+    if (r.status === "error") return <Badge variant="destructive">连接失败</Badge>;
+    return <Badge variant="outline">未知</Badge>;
+  };
+
+  const navItem = (t: Tab, label: string, icon: ReactNode) => (
+    <button
+      onClick={() => setTab(t)}
+      className={cn(
+        "flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-sm",
+        tab === t ? "bg-accent font-medium" : "text-muted-foreground hover:bg-accent/50",
+      )}
+    >
+      {icon}
+      {label}
+    </button>
+  );
+
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent>
-        <DialogHeader>
-          <DialogTitle>设置</DialogTitle>
-          <DialogDescription>模型配置档可存多套并切换；保存后即时生效（有任务运行时会拒绝保存）。</DialogDescription>
-        </DialogHeader>
+    <>
+      <Dialog open={open} onOpenChange={onOpenChange}>
+        <DialogContent className="sm:max-w-2xl">
+          <DialogHeader>
+            <DialogTitle>设置</DialogTitle>
+            <DialogDescription>左侧选择类别，右侧配置。改动保存后即时生效。</DialogDescription>
+          </DialogHeader>
 
-        <div className="max-h-[55vh] space-y-5 overflow-y-auto pr-1">
-          {/* 模型配置档 */}
-          <div className="space-y-3">
-            <div className="flex items-center gap-2">
-              <span className="shrink-0 text-xs text-muted-foreground">配置档</span>
-              <select
-                value={editIndex}
-                onChange={(e) => selectProfile(Number(e.target.value))}
-                className={cn(field, "min-w-0 flex-1 cursor-pointer")}
-              >
-                {profiles.map((p, i) => (
-                  <option key={i} value={i}>
-                    {(p.name || `配置${i + 1}`) + (p.name === activeName ? "（当前）" : "")}
-                  </option>
-                ))}
-              </select>
-              <Button variant="outline" size="sm" onClick={newProfile} disabled={busy}>
-                <Plus />
-                新建
-              </Button>
-              <Button
-                variant="ghost"
-                size="icon"
-                className="size-7 shrink-0"
-                onClick={deleteProfile}
-                disabled={profiles.length <= 1 || busy}
-                aria-label="删除配置档"
-              >
-                <Trash2 className="size-3.5" />
-              </Button>
-            </div>
+          <div className="flex min-h-[340px] gap-3">
+            <nav className="w-28 shrink-0 space-y-1 border-r pr-2">
+              {navItem("model", "模型", <Cpu className="size-3.5" />)}
+              {navItem("mcp", "MCP 服务", <Plug className="size-3.5" />)}
+            </nav>
 
-            {cur && (
-              <>
-                <label className="block space-y-1">
-                  <span className="text-xs text-muted-foreground">名称</span>
-                  <Input value={cur.name} onChange={(e) => setField({ name: e.target.value })} placeholder="如 deepseek / ollama" />
-                </label>
-
-                <label className="block space-y-1">
-                  <span className="text-xs text-muted-foreground">Provider</span>
-                  <select
-                    value={cur.provider}
-                    onChange={(e) => {
-                      setField({ provider: e.target.value });
-                      void fetchModels(e.target.value, cur.baseUrl, apiKey, cur.apiKeyEnvName);
-                    }}
-                    className={cn(field, "w-full cursor-pointer")}
-                  >
-                    {PROVIDERS.map((p) => (
-                      <option key={p.value} value={p.value}>
-                        {p.label}
-                      </option>
-                    ))}
-                  </select>
-                  <span className="block text-[11px] text-muted-foreground">
-                    {PROVIDERS.find((p) => p.value === cur.provider)?.hint}
-                  </span>
-                </label>
-
-                <label className="block space-y-1">
-                  <span className="text-xs text-muted-foreground">模型名（可从列表选择，也可手动输入）</span>
-                  <div className="flex gap-2">
-                    <Input
-                      list="model-options"
-                      value={cur.model}
-                      onChange={(e) => setField({ model: e.target.value })}
-                      placeholder="如 deepseek-chat / claude-sonnet-5-5 / mock-default"
-                      className="flex-1"
-                    />
-                    <datalist id="model-options">
-                      {models.map((m) => (
-                        <option key={m} value={m} />
-                      ))}
-                    </datalist>
-                    <Button variant="outline" onClick={() => void fetchModels()} disabled={modelsLoading || busy}>
-                      {modelsLoading ? "获取中…" : "获取模型"}
-                    </Button>
-                  </div>
-                  {modelsError ? (
-                    <span className="block text-[11px] text-amber-600">
-                      无法获取模型列表：{modelsError}（可手动输入）
-                    </span>
-                  ) : models.length > 0 ? (
-                    <span className="block text-[11px] text-muted-foreground">
-                      共 {models.length} 个可选模型，点击输入框选择
-                    </span>
-                  ) : null}
-                </label>
-
-                <label className="block space-y-1">
-                  <span className="text-xs text-muted-foreground">Base URL（OpenAI 兼容 / Ollama 可填）</span>
-                  <Input value={cur.baseUrl} onChange={(e) => setField({ baseUrl: e.target.value })} placeholder="如 https://api.deepseek.com" />
-                </label>
-
-                <label className="block space-y-1">
-                  <span className="text-xs text-muted-foreground">API Key 环境变量名</span>
-                  <Input
-                    value={cur.apiKeyEnvName}
-                    onChange={(e) => setField({ apiKeyEnvName: e.target.value })}
-                    placeholder="AGENT_API_KEY"
-                  />
-                </label>
-
-                <div className="space-y-1">
-                  <span className="block text-xs text-muted-foreground">API Key（可选，仅注入当前档，不写盘）</span>
-                  <div className="flex gap-2">
-                    <Input
-                      type="password"
-                      value={apiKey}
-                      onChange={(e) => setApiKey(e.target.value)}
-                      placeholder={keySet ? "已配置（环境变量）" : "未配置"}
-                      className="flex-1"
-                    />
-                    <Button variant="outline" onClick={doCheck} disabled={busy}>
-                      检查凭据
-                    </Button>
-                  </div>
-                </div>
-              </>
-            )}
-          </div>
-
-          {/* MCP 服务 */}
-          <div className="space-y-2 pt-1">
-            <span className="block text-xs font-medium text-muted-foreground">MCP 服务（stdio）</span>
-            {rows.length === 0 && (
-              <p className="text-[11px] text-muted-foreground">尚未配置 MCP server，点「添加服务」。</p>
-            )}
-            {rows.map((r) => (
-              <div key={r.key} className="space-y-1.5 rounded-md border p-2">
-                <div className="flex items-center gap-2">
-                  <Input
-                    value={r.name}
-                    onChange={(e) => patchRow(r.key, { name: e.target.value })}
-                    placeholder="名称（如 echo）"
-                    className="h-7 w-28 shrink-0 text-xs"
-                  />
-                  <Input
-                    value={r.command}
-                    onChange={(e) => patchRow(r.key, { command: e.target.value })}
-                    placeholder="命令（如 bun）"
-                    className="h-7 min-w-0 flex-1 text-xs"
-                  />
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    className="size-7 shrink-0"
-                    onClick={() => setRows((rs) => rs.filter((x) => x.key !== r.key))}
-                    aria-label={`删除 ${r.name || "服务"}`}
-                  >
-                    <Trash2 className="size-3.5" />
+            <div className="min-w-0 flex-1 space-y-3 overflow-y-auto pr-1" style={{ maxHeight: "55vh" }}>
+              {tab === "model" && (
+                <div className="space-y-2">
+                  {profiles.map((p, i) => {
+                    const isActive = p.name === activeName;
+                    return (
+                      <div
+                        key={i}
+                        className={cn(
+                          "flex items-center gap-2 rounded-md border p-2.5",
+                          isActive && "border-primary/50 bg-accent/40",
+                        )}
+                      >
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center gap-2">
+                            <span className="truncate text-sm font-medium">{p.name}</span>
+                            {isActive && <Badge>当前生效</Badge>}
+                          </div>
+                          <div className="truncate text-[11px] text-muted-foreground">
+                            {p.provider} · {p.model}
+                            {p.baseUrl ? ` · ${p.baseUrl}` : ""}
+                          </div>
+                        </div>
+                        {!isActive && (
+                          <Button size="sm" variant="outline" onClick={() => void activate(p.name)} disabled={busy}>
+                            设为生效
+                          </Button>
+                        )}
+                        <Button size="sm" variant="secondary" onClick={() => openProfileEdit(i)} disabled={busy}>
+                          <Pencil />
+                          设置
+                        </Button>
+                      </div>
+                    );
+                  })}
+                  <Button variant="outline" size="sm" onClick={() => openProfileEdit(-1)} disabled={busy}>
+                    <Plus />
+                    新建配置
                   </Button>
                 </div>
-                <Input
-                  value={r.args}
-                  onChange={(e) => patchRow(r.key, { args: e.target.value })}
-                  placeholder="参数（空格分隔，可选，如 run --cwd apps/core script/mcp-echo.mjs）"
-                  className="h-7 text-xs"
-                />
-                {r.status === "error" && <p className="text-[11px] text-red-600">连接失败：{r.error}</p>}
-                {r.status === "connected" && (
-                  <p className="text-[11px] text-emerald-600">已连接 · {r.tools} 个工具</p>
-                )}
-              </div>
-            ))}
-            <div className="flex gap-2">
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() =>
-                  setRows((rs) => [
-                    ...rs,
-                    { key: `new-${Date.now()}`, name: "", command: "", args: "", tools: 0 },
-                  ])
-                }
-              >
-                <Plus />
-                添加服务
-              </Button>
-              <Button variant="secondary" size="sm" onClick={doSaveMcp} disabled={busy}>
-                保存 MCP 并重连
-              </Button>
+              )}
+
+              {tab === "mcp" && (
+                <div className="space-y-2">
+                  {mcpRows.length === 0 && (
+                    <p className="text-[11px] text-muted-foreground">尚未配置 MCP 服务，点「添加服务」。</p>
+                  )}
+                  {mcpRows.map((r) => (
+                    <div key={r.key} className={cn("space-y-1.5 rounded-md border p-2.5", !r.enabled && "opacity-70")}>
+                      <div className="flex items-center gap-2">
+                        <span className="truncate font-mono text-sm font-medium">{r.name}</span>
+                        {statusBadge(r)}
+                        <div className="ml-auto flex shrink-0 items-center gap-1">
+                          <Button size="sm" variant="outline" onClick={() => void toggleMcp(r.key)} disabled={busy}>
+                            {r.enabled ? "停用" : "启用"}
+                          </Button>
+                          <Button size="sm" variant="secondary" onClick={() => openMcpEdit(r.key)} disabled={busy}>
+                            <Pencil />
+                            编辑
+                          </Button>
+                        </div>
+                      </div>
+                      <div className="truncate text-[11px] text-muted-foreground">
+                        {r.command} {r.args}
+                      </div>
+                      {r.enabled && r.status === "error" && (
+                        <p className="text-[11px] text-red-600">{r.error}</p>
+                      )}
+                    </div>
+                  ))}
+                  <Button variant="outline" size="sm" onClick={() => openMcpEdit("")} disabled={busy}>
+                    <Plus />
+                    添加服务
+                  </Button>
+                </div>
+              )}
+
+              {notice && (
+                <p className={cn("text-xs", notice.kind === "ok" ? "text-emerald-600" : "text-red-600")}>
+                  {notice.text}
+                </p>
+              )}
             </div>
           </div>
 
-          {notice && (
-            <p className={cn("text-xs", notice.kind === "ok" ? "text-emerald-600" : "text-red-600")}>
-              {notice.text}
-            </p>
-          )}
-        </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => onOpenChange(false)} disabled={busy}>
+              关闭
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
-        <DialogFooter className="flex items-center justify-end gap-2 pt-2">
-          <Button variant="outline" onClick={() => onOpenChange(false)} disabled={busy}>
-            关闭
-          </Button>
-          <Button onClick={doSave} disabled={busy || !cur}>
-            {busy ? "处理中…" : "保存模型"}
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+      {/* 二级：模型配置档编辑 */}
+      <Dialog open={!!profileEdit} onOpenChange={(o) => !o && setProfileEdit(null)}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>{profileEdit && profileEdit.index >= 0 ? "编辑模型配置" : "新建模型配置"}</DialogTitle>
+            <DialogDescription>一个命名配置档，保存后可随时在上方列表切换生效。</DialogDescription>
+          </DialogHeader>
+          {profileEdit && (
+            <div className="space-y-3">
+              <label className="block space-y-1">
+                <span className="text-xs text-muted-foreground">名称</span>
+                <Input value={profileEdit.draft.name} onChange={(e) => patchDraft({ name: e.target.value })} placeholder="如 deepseek / ollama" />
+              </label>
+              <label className="block space-y-1">
+                <span className="text-xs text-muted-foreground">Provider</span>
+                <select
+                  value={profileEdit.draft.provider}
+                  onChange={(e) => {
+                    patchDraft({ provider: e.target.value });
+                    void fetchModels(e.target.value, profileEdit.draft.baseUrl, profileEdit.apiKey, profileEdit.draft.apiKeyEnvName);
+                  }}
+                  className={cn(field, "w-full cursor-pointer")}
+                >
+                  {PROVIDERS.map((p) => (
+                    <option key={p.value} value={p.value}>
+                      {p.label}
+                    </option>
+                  ))}
+                </select>
+                <span className="block text-[11px] text-muted-foreground">
+                  {PROVIDERS.find((p) => p.value === profileEdit.draft.provider)?.hint}
+                </span>
+              </label>
+              <label className="block space-y-1">
+                <span className="text-xs text-muted-foreground">模型名（可选列表或手输）</span>
+                <div className="flex gap-2">
+                  <Input
+                    list="model-options"
+                    value={profileEdit.draft.model}
+                    onChange={(e) => patchDraft({ model: e.target.value })}
+                    className="flex-1"
+                    placeholder="如 deepseek-chat / mock-default"
+                  />
+                  <datalist id="model-options">
+                    {models.map((m) => (
+                      <option key={m} value={m} />
+                    ))}
+                  </datalist>
+                  <Button
+                    variant="outline"
+                    onClick={() => void fetchModels(profileEdit.draft.provider, profileEdit.draft.baseUrl, profileEdit.apiKey, profileEdit.draft.apiKeyEnvName)}
+                    disabled={modelsLoading || busy}
+                  >
+                    {modelsLoading ? "获取中…" : "获取模型"}
+                  </Button>
+                </div>
+                {modelsError ? (
+                  <span className="block text-[11px] text-amber-600">无法获取模型列表：{modelsError}（可手动输入）</span>
+                ) : models.length > 0 ? (
+                  <span className="block text-[11px] text-muted-foreground">共 {models.length} 个可选模型</span>
+                ) : null}
+              </label>
+              <label className="block space-y-1">
+                <span className="text-xs text-muted-foreground">Base URL（OpenAI 兼容 / Ollama 可填）</span>
+                <Input value={profileEdit.draft.baseUrl} onChange={(e) => patchDraft({ baseUrl: e.target.value })} placeholder="如 https://api.deepseek.com" />
+              </label>
+              <label className="block space-y-1">
+                <span className="text-xs text-muted-foreground">API Key 环境变量名</span>
+                <Input value={profileEdit.draft.apiKeyEnvName} onChange={(e) => patchDraft({ apiKeyEnvName: e.target.value })} placeholder="AGENT_API_KEY" />
+              </label>
+              <div className="space-y-1">
+                <span className="block text-xs text-muted-foreground">API Key（可选，仅注入本档，不写盘）</span>
+                <div className="flex gap-2">
+                  <Input
+                    type="password"
+                    value={profileEdit.apiKey}
+                    onChange={(e) => setProfileEdit({ ...profileEdit, apiKey: e.target.value })}
+                    placeholder={keySet && profileEdit.draft.name === activeName ? "已配置（环境变量）" : "未配置"}
+                    className="flex-1"
+                  />
+                  <Button variant="outline" onClick={doCheck} disabled={busy}>
+                    检查凭据
+                  </Button>
+                </div>
+              </div>
+            </div>
+          )}
+          <DialogFooter className="flex items-center gap-2">
+            {profileEdit && profileEdit.index >= 0 && profiles.length > 1 && (
+              <Button variant="destructive" onClick={deleteProfileEdit} disabled={busy} className="mr-auto">
+                <Trash2 />
+                删除
+              </Button>
+            )}
+            <Button variant="outline" onClick={() => setProfileEdit(null)} disabled={busy}>
+              取消
+            </Button>
+            <Button onClick={saveProfileEdit} disabled={busy}>
+              保存
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* 二级：MCP 服务编辑 */}
+      <Dialog open={!!mcpEdit} onOpenChange={(o) => !o && setMcpEdit(null)}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>{mcpEdit && !mcpEdit.isNew ? "编辑 MCP 服务" : "添加 MCP 服务"}</DialogTitle>
+            <DialogDescription>stdio 服务；停用后不再连接、不注册工具。</DialogDescription>
+          </DialogHeader>
+          {mcpEdit && (
+            <div className="space-y-3">
+              <label className="block space-y-1">
+                <span className="text-xs text-muted-foreground">名称</span>
+                <Input value={mcpEdit.draft.name} onChange={(e) => patchMcpDraft({ name: e.target.value })} placeholder="如 echo" />
+              </label>
+              <label className="block space-y-1">
+                <span className="text-xs text-muted-foreground">命令</span>
+                <Input value={mcpEdit.draft.command} onChange={(e) => patchMcpDraft({ command: e.target.value })} placeholder="如 bun" />
+              </label>
+              <label className="block space-y-1">
+                <span className="text-xs text-muted-foreground">参数（空格分隔）</span>
+                <Input value={mcpEdit.draft.args} onChange={(e) => patchMcpDraft({ args: e.target.value })} placeholder="run --cwd apps/core script/mcp-echo.mjs" />
+              </label>
+              <label className="flex items-center gap-2 text-sm">
+                <input
+                  type="checkbox"
+                  checked={mcpEdit.draft.enabled}
+                  onChange={(e) => patchMcpDraft({ enabled: e.target.checked })}
+                />
+                启用该服务
+              </label>
+            </div>
+          )}
+          <DialogFooter className="flex items-center gap-2">
+            {mcpEdit && !mcpEdit.isNew && (
+              <Button variant="destructive" onClick={deleteMcpEdit} disabled={busy} className="mr-auto">
+                <Trash2 />
+                删除
+              </Button>
+            )}
+            <Button variant="outline" onClick={() => setMcpEdit(null)} disabled={busy}>
+              取消
+            </Button>
+            <Button onClick={saveMcpEdit} disabled={busy}>
+              保存
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </>
   );
 }

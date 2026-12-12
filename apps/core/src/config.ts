@@ -66,6 +66,8 @@ export interface PersistedMcpServer {
   command?: string;
   args?: string[];
   env?: Record<string, string>;
+  /** 是否启用；停用的不连接。 */
+  enabled?: boolean;
 }
 
 /** `[mcp]` 段：servers 是一个 name → 配置 的映射。 */

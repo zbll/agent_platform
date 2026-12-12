@@ -226,12 +226,14 @@ export interface McpServerConfig {
   command: string;
   args?: string[];
   env?: Record<string, string>;
+  /** 是否启用；停用的服务不连接、不注册工具（缺省为启用）。 */
+  enabled?: boolean;
 }
 
 /** MCP server 连接状态（`mcp.list` / `mcp.set` 返回；`config` 用于设置页回填）。 */
 export interface McpServerInfo {
   name: string;
-  status: "connected" | "error";
+  status: "connected" | "error" | "disabled";
   tools: number;
   error?: string;
   config?: McpServerConfig;

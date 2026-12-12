@@ -96,6 +96,20 @@ describe("WS 协议校验", () => {
     ).toBe(false);
   });
 
+  it("mcp.set 支持 enabled=false；saveProfiles 支持 keys", () => {
+    expect(
+      zRequest.safeParse({ id: 22, method: "mcp.set", params: { servers: { echo: { command: "bun", enabled: false } } } })
+        .success,
+    ).toBe(true);
+    expect(
+      zRequest.safeParse({
+        id: 23,
+        method: "config.saveProfiles",
+        params: { profiles: [{ name: "a", provider: "mock", model: "m" }], active: "a", keys: { a: "sk-x" } },
+      }).success,
+    ).toBe(true);
+  });
+
   it("mcp.list 通过", () => {
     expect(zRequest.safeParse({ id: 8, method: "mcp.list", params: {} }).success).toBe(true);
   });

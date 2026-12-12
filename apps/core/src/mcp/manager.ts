@@ -18,7 +18,7 @@ import type { PersistedMcpServer } from "../config";
 /** 服务的对外状态（`mcp.list` 的 data；`config` 供设置页回填）。 */
 export interface McpServerStatus {
   name: string;
-  status: "connected" | "error";
+  status: "connected" | "error" | "disabled";
   tools: number;
   error?: string;
   config?: PersistedMcpServer;
@@ -38,6 +38,13 @@ export class McpManager {
     const statuses: McpServerStatus[] = [];
     for (const [name, cfg] of Object.entries(servers)) {
       this.configs.set(name, cfg);
+      // 停用的服务：不连接、不注册工具，仅记录状态供设置页展示。
+      if (cfg.enabled === false) {
+        const st: McpServerStatus = { name, status: "disabled", tools: 0, config: cfg };
+        statuses.push(st);
+        this.lastStatus.set(name, st);
+        continue;
+      }
       try {
         await this.connect(name, cfg);
         statuses.push({ name, status: "connected", tools: this.toolCount(name), config: cfg });

@@ -50,6 +50,19 @@ describe("MCP 集成（stdio）", () => {
     }
   });
 
+  it("停用的服务不连接、状态为 disabled", async () => {
+    const m = new McpManager();
+    try {
+      const statuses = await m.connectAll({
+        echo: { type: "stdio", command: "bun", args: [ECHO_SCRIPT], enabled: false },
+      });
+      expect(statuses[0]).toMatchObject({ name: "echo", status: "disabled" });
+      expect(getTool("echo_echo")).toBeUndefined();
+    } finally {
+      m.close();
+    }
+  });
+
   it("runtime.applyMcpConfig 连接与移除 echo 并持久化配置", async () => {
     const dir = await mkdtemp(join(tmpdir(), "ap-mcp-"));
     const cfgPath = join(dir, "config.toml");

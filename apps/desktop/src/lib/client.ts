@@ -159,7 +159,12 @@ export class AgentClient {
   }
 
   /** 保存整套配置档并激活指定档。 */
-  saveProfiles(input: { profiles: ProviderProfile[]; active: string; apiKey?: string }): Promise<ProviderConfig> {
+  saveProfiles(input: {
+    profiles: ProviderProfile[];
+    active: string;
+    apiKey?: string;
+    keys?: Record<string, string>;
+  }): Promise<ProviderConfig> {
     return this.request("config.saveProfiles", input) as Promise<ProviderConfig>;
   }
 

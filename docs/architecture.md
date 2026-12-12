@@ -235,7 +235,8 @@ graph TB
 
 - 客户端用 `@modelcontextprotocol/sdk`，按配置连接 MCP server（stdio / HTTP），把远端 tools 拉平成本地工具 + 权限策略映射。
   - **已实现（v1）**：stdio 客户端（`apps/core/src/mcp/manager.ts`），`config.toml` 的 `[mcp.servers]` 配置，
-    启动时连接并注册工具（命名 `服务名_工具名`，风险默认 medium），`mcp.list` 查状态、`mcp.set` 应用并重连（设置页可增删改）；HTTP/SSE、`.mcp.json` 沿用待做。
+    启动时连接并注册工具（命名 `服务名_工具名`，风险默认 medium），`mcp.list` 查状态、`mcp.set` 应用并重连（设置页可增删改）；
+    每个 server 支持 `enabled` 启停（停用的不连接、不注册工具，`mcp.list` 状态为 `disabled`）；HTTP/SSE、`.mcp.json` 沿用待做。
 - 配置位置：用户配置文件 + 项目级 `.mcp.json`（类 Claude Code 的习惯）。
 - v1 先支持 stdio / http(s)；SSE 视 SDK 现状再定。**已验证**：MCP SDK 的 stdio 通道在 bun 上可用（本地 echo server 端到端通过）。
 

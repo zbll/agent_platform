@@ -442,7 +442,7 @@ export class AgentRuntime {
    * 有任务运行中 / 配置档非法时抛错。
    */
   applyProfiles(
-    input: { profiles: ProviderProfile[]; active: string; apiKey?: string },
+    input: { profiles: ProviderProfile[]; active: string; apiKey?: string; keys?: Record<string, string> },
     opts?: { configPath?: string },
   ): ProviderConfig {
     if (this.running.size > 0) {
@@ -452,6 +452,13 @@ export class AgentRuntime {
     const active = input.profiles.find((p) => p.name === input.active);
     if (!active) throw new Error(`配置档不存在: ${input.active}`);
 
+    // 按配置档注入各自的 key（仅运行时环境变量，不落盘）。
+    if (input.keys) {
+      for (const [name, key] of Object.entries(input.keys)) {
+        const p = input.profiles.find((x) => x.name === name);
+        if (p && key) process.env[p.apiKeyEnvName ?? "AGENT_API_KEY"] = key;
+      }
+    }
     const keyEnv = active.apiKeyEnvName ?? "AGENT_API_KEY";
     if (input.apiKey) process.env[keyEnv] = input.apiKey;
     const cfg: AppConfig = {

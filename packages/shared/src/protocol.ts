@@ -121,6 +121,8 @@ export const zRequest = z.discriminatedUnion("method", [
           command: z.string(),
           args: z.array(z.string()).optional(),
           env: z.record(z.string(), z.string()).optional(),
+          /** 是否启用；停用的不连接。 */
+          enabled: z.boolean().optional(),
         }),
       ),
     }),
@@ -171,6 +173,8 @@ export const zRequest = z.discriminatedUnion("method", [
       active: z.string().min(1),
       /** 仅注入当前激活配置档的 key（不落盘）。 */
       apiKey: z.string().optional(),
+      /** 按配置档名注入各自 key（不落盘），便于给非激活档也配 key。 */
+      keys: z.record(z.string(), z.string()).optional(),
     }),
   }),
   z.object({
