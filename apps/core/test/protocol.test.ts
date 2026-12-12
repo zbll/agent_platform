@@ -73,6 +73,29 @@ describe("WS 协议校验", () => {
     expect(zRequest.safeParse({ id: 15, method: "session.delete", params: {} }).success).toBe(false);
   });
 
+  it("models.list 合法，缺 provider 被拒", () => {
+    expect(
+      zRequest.safeParse({ id: 16, method: "models.list", params: { provider: "openai-compatible" } }).success,
+    ).toBe(true);
+    expect(zRequest.safeParse({ id: 17, method: "models.list", params: {} }).success).toBe(false);
+  });
+
+  it("config.activate / config.saveProfiles 校验", () => {
+    expect(zRequest.safeParse({ id: 18, method: "config.activate", params: { name: "a" } }).success).toBe(true);
+    expect(zRequest.safeParse({ id: 19, method: "config.activate", params: {} }).success).toBe(false);
+    expect(
+      zRequest.safeParse({
+        id: 20,
+        method: "config.saveProfiles",
+        params: { profiles: [{ name: "a", provider: "mock", model: "m" }], active: "a" },
+      }).success,
+    ).toBe(true);
+    // 空配置档列表不合法
+    expect(
+      zRequest.safeParse({ id: 21, method: "config.saveProfiles", params: { profiles: [], active: "a" } }).success,
+    ).toBe(false);
+  });
+
   it("mcp.list 通过", () => {
     expect(zRequest.safeParse({ id: 8, method: "mcp.list", params: {} }).success).toBe(true);
   });

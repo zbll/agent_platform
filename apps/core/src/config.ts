@@ -15,6 +15,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { parse as parseToml, stringify as stringifyToml } from "smol-toml";
+import type { ProviderProfile } from "@agent-platform/shared";
 
 /** 运行期配置快照（一次 loadConfig/applyConfig 的产物）。 */
 export interface AppConfig {
@@ -46,6 +47,16 @@ export interface PersistedModel {
   model?: string;
   base_url?: string;
   api_key_env?: string;
+  /** 当前激活的配置档名。 */
+  active?: string;
+}
+
+/** `[providers.<name>]` 段：单个配置档。 */
+export interface PersistedProfile {
+  provider?: string;
+  model?: string;
+  base_url?: string;
+  api_key_env?: string;
 }
 
 /** 单个 MCP server 配置（`[mcp.servers.<name>]`，v1 仅 stdio）。 */
@@ -62,9 +73,10 @@ export interface PersistedMcp {
   servers?: Record<string, PersistedMcpServer>;
 }
 
-/** 配置文件顶层结构：`[model]` + `[mcp]` 两个段。 */
+/** 配置文件顶层结构：`[model]` + `[providers]` + `[mcp]` 段。 */
 export interface PersistedConfig {
   model?: PersistedModel;
+  providers?: Record<string, PersistedProfile>;
   mcp?: PersistedMcp;
 }
 
@@ -100,20 +112,63 @@ export function readConfigFile(path: string = DEFAULT_CONFIG_PATH): PersistedCon
 }
 
 /**
- * 把 provider/model/baseUrl/apiKeyEnvName 与（可选的）[mcp.servers] 写入配置文件。
+ * 从配置文件解析全部配置档。无 `[providers]` 时把旧的 `[model]` 迁成名为
+ * `default` 的单一档，保证老配置仍可用。
+ */
+export function readProfiles(file: PersistedConfig): {
+  profiles: ProviderProfile[];
+  active?: string;
+} {
+  const list: ProviderProfile[] = [];
+  for (const [name, p] of Object.entries(file.providers ?? {})) {
+    if (!p.provider || !p.model) continue;
+    list.push({
+      name,
+      provider: p.provider,
+      model: p.model,
+      baseUrl: p.base_url,
+      apiKeyEnvName: p.api_key_env,
+    });
+  }
+  if (list.length === 0 && file.model?.provider && file.model?.model) {
+    list.push({
+      name: "default",
+      provider: file.model.provider,
+      model: file.model.model,
+      baseUrl: file.model.base_url,
+      apiKeyEnvName: file.model.api_key_env,
+    });
+  }
+  return { profiles: list, active: file.model?.active };
+}
+
+/**
+ * 把当前激活的 provider/model 与（可选的）配置档列表、`[mcp.servers]` 写入配置文件。
  * **绝不写入 apiKey**。目录不存在时自动创建。
  */
 export function writeConfigFile(
   cfg: Pick<AppConfig, "provider" | "model" | "baseUrl" | "apiKeyEnvName">,
   path: string = DEFAULT_CONFIG_PATH,
   mcp?: PersistedMcp,
+  profiles?: ProviderProfile[],
+  active?: string,
 ): void {
   const resolved = resolveHome(path);
   mkdirSync(dirname(resolved), { recursive: true });
   const model: PersistedModel = { provider: cfg.provider, model: cfg.model };
   if (cfg.baseUrl) model.base_url = cfg.baseUrl;
   if (cfg.apiKeyEnvName && cfg.apiKeyEnvName !== "AGENT_API_KEY") model.api_key_env = cfg.apiKeyEnvName;
+  if (active) model.active = active;
   const doc: PersistedConfig = { model };
+  if (profiles && profiles.length > 0) {
+    doc.providers = {};
+    for (const p of profiles) {
+      const pp: PersistedProfile = { provider: p.provider, model: p.model };
+      if (p.baseUrl) pp.base_url = p.baseUrl;
+      if (p.apiKeyEnvName && p.apiKeyEnvName !== "AGENT_API_KEY") pp.api_key_env = p.apiKeyEnvName;
+      doc.providers[p.name] = pp;
+    }
+  }
   if (mcp && Object.keys(mcp.servers ?? {}).length > 0) doc.mcp = mcp;
   writeFileSync(resolved, stringifyToml(doc), "utf8");
 }

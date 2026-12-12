@@ -247,6 +247,9 @@ graph TB
   - **已实现** `[model]` 段：provider / model / base_url / api_key_env（key 永不落盘），
     可经前端设置页（`config.get`/`config.set`/`config.check`）保存并即时生效；
     优先级 环境变量 > 配置文件 > 默认值。mcp servers / 默认工作区 待办。
+  - **多套配置档**：`[providers.<name>]` 存多套 provider/model/base_url/api_key_env，`[model].active`
+    指定当前激活档；设置页可增删改并保存（`config.saveProfiles`），聊天输入框右下角可快速切换
+    （`config.activate`，即时重建图）。旧配置（仅 `[model]`）自动迁移为名为 `default` 的单档。
 - **会话**：`~/.agent-platform/sessions/*.db`（bun:sqlite）。
   - langgraph checkpoint 表：**自实现 `BunSqliteCheckpointer`**（实测官方方案不可用，见 §2.2）。
   - 会话索引表（id、标题、created_at、last_active、workspace、消息预览），供左侧会话列表。
@@ -270,6 +273,9 @@ graph TB
 | `run.resume` | `{ session_id, decision }`，`decision.kind` 为 `tool_approval`（`allows`/`always`）或 `ask_user`（`answer`） | 恢复 interrupt（审批/澄清） |
 | `run.cancel` | `{ session_id }` | 中止 |
 | `config.get` / `config.set` / `config.check` | 设置读写与凭据检查 | 配置管理（model 段已实现） |
+| `config.saveProfiles` | `{ profiles, active, api_key? }` | 保存多套 provider 配置档并激活 |
+| `config.activate` | `{ name }` | 切换激活的配置档（即时生效，聊天输入框右下角用） |
+| `models.list` | `{ provider, base_url?, api_key_env?, api_key? }` | 从 Base URL 拉取模型名列表（设置页动态选模型） |
 | `mcp.list` / `mcp.set` | 查询状态 / 替换 `[mcp.servers]` 并重连 | MCP 服务管理（v1 已实现，设置页可增删改） |
 
 后端 → 前端（事件流）：

@@ -182,6 +182,12 @@ async function handleMessage(
       respond(ws, { id: req.id, ok: true, result: runtime.configInfo() });
       break;
 
+    case "models.list": {
+      const result = await runtime.listModels(req.params);
+      respond(ws, { id: req.id, ok: true, result });
+      break;
+    }
+
     case "config.check":
       respond(ws, { id: req.id, ok: true, result: runtime.configCheck() });
       break;
@@ -198,6 +204,26 @@ async function handleMessage(
           ok: false,
           error: err instanceof Error ? err.message : String(err),
         });
+      }
+      break;
+    }
+
+    case "config.activate": {
+      try {
+        const info = runtime.activateProfile(req.params.name);
+        respond(ws, { id: req.id, ok: true, result: info });
+      } catch (err) {
+        respond(ws, { id: req.id, ok: false, error: err instanceof Error ? err.message : String(err) });
+      }
+      break;
+    }
+
+    case "config.saveProfiles": {
+      try {
+        const info = runtime.applyProfiles(req.params);
+        respond(ws, { id: req.id, ok: true, result: info });
+      } catch (err) {
+        respond(ws, { id: req.id, ok: false, error: err instanceof Error ? err.message : String(err) });
       }
       break;
     }

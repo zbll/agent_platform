@@ -7,6 +7,7 @@ import type {
   ChatItem,
   PendingAction,
   ProviderConfig,
+  ProviderProfile,
   ResumeDecision,
   ServerEvent,
   SessionMeta,
@@ -15,6 +16,7 @@ import type {
 
 import { buildGraph, EXEMPT_TOOLS_KEY, TOKEN_SINK_KEY, TOOL_SINK_KEY } from "../agent/graph";
 import { createChatModel, hasProviderCredentials } from "../providers/factory";
+import { listAvailableModels, type ModelListParams } from "../providers/models";
 import { loadConfig, writeConfigFile, type AppConfig, type PersistedMcp, type PersistedMcpServer } from "../config";
 import { McpManager, type McpServerStatus } from "../mcp/manager";
 import { listToolInfo } from "../tools/registry";
@@ -41,6 +43,8 @@ export interface AgentRuntimeOptions {
   dbPath?: string;
   /** MCP server 配置（`config.toml` 的 `[mcp]` 段），异步连接并注册远端工具。 */
   mcp?: PersistedMcp;
+  /** 已保存的配置档（`config.toml` 的 `[providers]` + `[model].active`）。 */
+  profiles?: { profiles: ProviderProfile[]; active?: string };
 }
 
 /**
@@ -99,6 +103,9 @@ export class AgentRuntime {
   private readonly mcp = new McpManager();
   /** 当前生效的 MCP server 配置（持久化 / 设置页回填用）。 */
   private mcpCfg: PersistedMcp = {};
+  /** 已保存的 provider 配置档与当前激活档名。 */
+  private profiles: ProviderProfile[] = [];
+  private activeName?: string;
 
   constructor(
     private cfg: AppConfig,
@@ -107,6 +114,15 @@ export class AgentRuntime {
     this.db = openDatabase(opts?.dbPath ?? cfg.dbPath);
     this.sessions = new SessionStore(this.db);
     this.mcpCfg = opts?.mcp ?? {};
+    // 初始化配置档：来自 config.toml 的 [providers]；否则用当前 cfg 兜一个 default 档。
+    const init = opts?.profiles;
+    if (init?.profiles?.length) {
+      this.profiles = init.profiles;
+      this.activeName = init.active ?? init.profiles[0]!.name;
+    } else {
+      this.profiles = [profileFromCfg(this.cfg)];
+      this.activeName = this.profiles[0]!.name;
+    }
     this.rebuildGraph();
     // MCP 工具注册后需要重建图才会绑定给模型；失败不影响服务启动。
     const servers = opts?.mcp?.servers;
@@ -352,7 +368,7 @@ export class AgentRuntime {
     return this.cfg;
   }
 
-  /** 设置页展示用：当前 provider 配置（不含 key 值）。 */
+  /** 设置页展示用：当前 provider 配置（不含 key 值）+ 全部配置档。 */
   configInfo(): ProviderConfig {
     const keyEnv = this.cfg.apiKeyEnvName ?? "AGENT_API_KEY";
     return {
@@ -361,6 +377,8 @@ export class AgentRuntime {
       baseUrl: this.cfg.baseUrl,
       apiKeyEnvName: keyEnv,
       keySet: Boolean(process.env[keyEnv]),
+      activeName: this.activeName,
+      profiles: this.profiles,
     };
   }
 
@@ -369,6 +387,11 @@ export class AgentRuntime {
     if (hasProviderCredentials(this.cfg)) return { ok: true, message: "凭据已就绪" };
     const keyEnv = this.cfg.apiKeyEnvName ?? "AGENT_API_KEY";
     return { ok: false, message: `缺少环境变量 ${keyEnv}（或在设置页填入 key）` };
+  }
+
+  /** 从 provider 的 Base URL 拉取可用模型列表（设置页动态选择模型用）。 */
+  async listModels(params: ModelListParams): Promise<{ models: string[]; error?: string }> {
+    return listAvailableModels(params);
   }
 
   /**
@@ -401,9 +424,58 @@ export class AgentRuntime {
     };
     createChatModel(cfg); // 非法 provider 在此抛错，不会落盘
     this.cfg = cfg;
+    // 同步更新当前激活档的字段，保证再保存时配置档与 [model] 一致。
+    if (this.activeName) {
+      this.profiles = this.profiles.map((p) =>
+        p.name === this.activeName
+          ? { ...p, provider: cfg.provider, model: cfg.model, baseUrl: cfg.baseUrl, apiKeyEnvName: cfg.apiKeyEnvName }
+          : p,
+      );
+    }
     this.rebuildGraph();
-    writeConfigFile(cfg, opts?.configPath, this.mcpCfg);
+    writeConfigFile(cfg, opts?.configPath, this.mcpCfg, this.profiles, this.activeName);
     return this.configInfo();
+  }
+
+  /**
+   * 保存整套配置档并把 `active` 设为当前激活档（即时生效）。
+   * 有任务运行中 / 配置档非法时抛错。
+   */
+  applyProfiles(
+    input: { profiles: ProviderProfile[]; active: string; apiKey?: string },
+    opts?: { configPath?: string },
+  ): ProviderConfig {
+    if (this.running.size > 0) {
+      throw new Error("有任务正在运行，请完成或取消后再切换模型");
+    }
+    if (input.profiles.length === 0) throw new Error("至少需要一个配置档");
+    const active = input.profiles.find((p) => p.name === input.active);
+    if (!active) throw new Error(`配置档不存在: ${input.active}`);
+
+    const keyEnv = active.apiKeyEnvName ?? "AGENT_API_KEY";
+    if (input.apiKey) process.env[keyEnv] = input.apiKey;
+    const cfg: AppConfig = {
+      ...this.cfg,
+      provider: active.provider,
+      model: active.model,
+      baseUrl: active.baseUrl,
+      apiKeyEnvName: keyEnv,
+    };
+    createChatModel(cfg); // 非法 provider 在此抛错，不会落盘
+    this.cfg = cfg;
+    this.profiles = input.profiles;
+    this.activeName = active.name;
+    this.rebuildGraph();
+    writeConfigFile(cfg, opts?.configPath, this.mcpCfg, this.profiles, this.activeName);
+    return this.configInfo();
+  }
+
+  /** 切换到某个已保存的配置档（即时生效，用于聊天输入框里的快速切换）。 */
+  activateProfile(name: string, opts?: { configPath?: string }): ProviderConfig {
+    if (!this.profiles.some((p) => p.name === name)) {
+      throw new Error(`配置档不存在: ${name}`);
+    }
+    return this.applyProfiles({ profiles: this.profiles, active: name }, opts);
   }
 
   /**
@@ -438,6 +510,17 @@ export class AgentRuntime {
 
 function isAbortError(err: unknown): boolean {
   return err instanceof Error && err.name === "AbortError";
+}
+
+/** 用当前 cfg 兜一个名为 `default` 的配置档（无持久化配置档时）。 */
+function profileFromCfg(cfg: AppConfig): ProviderProfile {
+  return {
+    name: "default",
+    provider: cfg.provider,
+    model: cfg.model,
+    baseUrl: cfg.baseUrl,
+    apiKeyEnvName: cfg.apiKeyEnvName,
+  };
 }
 
 export { loadConfig };

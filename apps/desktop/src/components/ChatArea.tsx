@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { KeyboardEvent } from "react";
-import type { PendingAction } from "@agent-platform/shared";
+import type { PendingAction, ProviderProfile } from "@agent-platform/shared";
 import { Send, Square } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
@@ -22,11 +22,30 @@ interface ChatAreaProps {
   onCancel: () => void;
   onDecide: (allows: string[], always: string[]) => void;
   onAnswer: (text: string) => void;
+  /** 可切换的模型配置档（输入框右下角快速切换）。 */
+  profiles: ProviderProfile[];
+  activeProfile: string | null;
+  onSwitchProfile: (name: string) => void;
 }
 
 /** 主聊天区：消息列表 + 流式打字 + 工具日志 + 输入框 + 审批/澄清抽屉。 */
 export function ChatArea(props: ChatAreaProps) {
-  const { activeId, messages, liveText, tools, pendingAction, running, error, onSend, onCancel, onDecide, onAnswer } = props;
+  const {
+    activeId,
+    messages,
+    liveText,
+    tools,
+    pendingAction,
+    running,
+    error,
+    onSend,
+    onCancel,
+    onDecide,
+    onAnswer,
+    profiles,
+    activeProfile,
+    onSwitchProfile,
+  } = props;
   const [text, setText] = useState("");
   const listRef = useRef<HTMLDivElement>(null);
 
@@ -105,6 +124,24 @@ export function ChatArea(props: ChatAreaProps) {
             </Button>
           )}
         </div>
+        {profiles.length > 0 && (
+          <div className="mt-1.5 flex justify-end">
+            <select
+              value={activeProfile ?? ""}
+              onChange={(e) => onSwitchProfile(e.target.value)}
+              disabled={running}
+              aria-label="切换模型"
+              title="切换模型配置档"
+              className="h-6 rounded border border-input bg-background px-1.5 text-[11px] text-muted-foreground outline-none hover:text-foreground disabled:opacity-50"
+            >
+              {profiles.map((p) => (
+                <option key={p.name} value={p.name}>
+                  {p.name} · {p.model}
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
       </div>
 
       <ApprovalPanel action={pendingAction} onDecide={onDecide} />

@@ -190,6 +190,19 @@ export interface ToolInfo {
 }
 
 /**
+ * 一个可保存、可切换的模型配置档（多套 provider 配置）。
+ * key 仍只存环境变量名，不落盘。
+ */
+export interface ProviderProfile {
+  /** 配置档名（唯一，供切换用）。 */
+  name: string;
+  provider: string;
+  model: string;
+  baseUrl?: string;
+  apiKeyEnvName?: string;
+}
+
+/**
  * 当前 provider 配置（设置页展示/保存的数据源；**key 值从不回传**）。
  */
 export interface ProviderConfig {
@@ -201,6 +214,10 @@ export interface ProviderConfig {
   apiKeyEnvName: string;
   /** 该环境变量当前是否已设置（供"检查凭据"用）。 */
   keySet: boolean;
+  /** 当前激活的配置档名。 */
+  activeName?: string;
+  /** 全部已保存的配置档。 */
+  profiles?: ProviderProfile[];
 }
 
 /** MCP server 配置（设置页新增/编辑用；v1 仅 stdio）。 */

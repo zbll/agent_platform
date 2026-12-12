@@ -6,6 +6,7 @@ import type {
   McpServerInfo,
   PendingAction,
   ProviderConfig,
+  ProviderProfile,
   ServerEvent,
   SessionMeta,
 } from "@agent-platform/shared";
@@ -38,6 +39,10 @@ interface AgentState {
   tools: ToolLogEntry[];
   running: boolean;
   error: string | null;
+  /** 已保存的 provider 配置档与当前激活档（聊天输入框的模型切换用）。 */
+  profiles: ProviderProfile[];
+  activeProfile: string | null;
+  activeModel: string | null;
 }
 
 type Action =
@@ -52,7 +57,8 @@ type Action =
   | { type: "clearpending" }
   | { type: "tool"; entry: ToolLogEntry }
   | { type: "running"; running: boolean }
-  | { type: "error"; error: string | null };
+  | { type: "error"; error: string | null }
+  | { type: "config"; profiles: ProviderProfile[]; activeProfile: string | null; activeModel: string | null };
 
 const uid = () => (crypto?.randomUUID?.() ?? Math.random().toString(36).slice(2));
 
@@ -94,6 +100,8 @@ function reducer(s: AgentState, a: Action): AgentState {
       return { ...s, running: a.running };
     case "error":
       return { ...s, error: a.error };
+    case "config":
+      return { ...s, profiles: a.profiles, activeProfile: a.activeProfile, activeModel: a.activeModel };
   }
 }
 
@@ -107,6 +115,9 @@ const initial: AgentState = {
   tools: [],
   running: false,
   error: null,
+  profiles: [],
+  activeProfile: null,
+  activeModel: null,
 };
 
 /**
@@ -119,6 +130,14 @@ const initial: AgentState = {
  */
 export function useAgent() {
   const [state, dispatch] = useReducer(reducer, initial);
+  // 把 core 返回的配置信息落到状态（配置档 + 当前激活）。
+  const applyConfigInfo = (c: ProviderConfig) =>
+    dispatch({
+      type: "config",
+      profiles: c.profiles ?? [],
+      activeProfile: c.activeName ?? null,
+      activeModel: c.model,
+    });
   // client 组件级复用；StrictMode 双挂载时以 close/重连保证只有一条连接。
   const clientRef = useRef<AgentClient | null>(null);
   // activeId 走 ref：事件回调在首次 effect 里创建（空依赖），必须读最新值做会话过滤。
@@ -207,6 +226,12 @@ export function useAgent() {
         if (cancelled) return;
         dispatch({ type: "conn", conn: "connected" });
         await refreshSessions();
+        try {
+          const c = await client.configGet();
+          if (!cancelled) applyConfigInfo(c);
+        } catch {
+          // 配置读取失败不影响连接
+        }
       } catch {
         if (cancelled) return;
         dispatch({ type: "conn", conn: "disconnected" });
@@ -387,6 +412,39 @@ export function useAgent() {
     return client.configCheck();
   }, []);
 
+  const listModels = useCallback(
+    async (params: { provider: string; baseUrl?: string; apiKeyEnvName?: string; apiKey?: string }) => {
+      const client = clientRef.current;
+      if (!client) throw new Error("未连接 core");
+      return client.listModels(params);
+    },
+    [],
+  );
+
+  /** 切换当前激活的配置档（聊天输入框右下角的快速切换）。 */
+  const switchProfile = useCallback(async (name: string) => {
+    const client = clientRef.current;
+    if (!client) return;
+    try {
+      const c = await client.activateProfile(name);
+      dispatch({ type: "config", profiles: c.profiles ?? [], activeProfile: c.activeName ?? null, activeModel: c.model });
+    } catch (err) {
+      dispatch({ type: "error", error: err instanceof Error ? err.message : String(err) });
+    }
+  }, []);
+
+  /** 保存整套配置档并激活指定档（设置页）。 */
+  const saveProfiles = useCallback(
+    async (input: { profiles: ProviderProfile[]; active: string; apiKey?: string }) => {
+      const client = clientRef.current;
+      if (!client) throw new Error("未连接 core");
+      const c = await client.saveProfiles(input);
+      dispatch({ type: "config", profiles: c.profiles ?? [], activeProfile: c.activeName ?? null, activeModel: c.model });
+      return c;
+    },
+    [],
+  );
+
   const getMcpServers = useCallback(async (): Promise<McpServerInfo[]> => {
     const client = clientRef.current;
     if (!client) throw new Error("未连接 core");
@@ -416,6 +474,9 @@ export function useAgent() {
     getProviderConfig,
     saveProviderConfig,
     checkProviderConfig,
+    listModels,
+    switchProfile,
+    saveProfiles,
     getMcpServers,
     saveMcpServers,
   };

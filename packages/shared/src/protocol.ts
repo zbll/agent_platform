@@ -147,6 +147,44 @@ export const zRequest = z.discriminatedUnion("method", [
       apiKey: z.string().optional(),
     }),
   }),
+  z.object({
+    id: zId,
+    method: z.literal("config.activate"),
+    params: z.object({ name: z.string().min(1) }),
+  }),
+  z.object({
+    id: zId,
+    method: z.literal("config.saveProfiles"),
+    params: z.object({
+      profiles: z
+        .array(
+          z.object({
+            name: z.string().min(1),
+            provider: z.string(),
+            model: z.string(),
+            baseUrl: z.string().optional(),
+            apiKeyEnvName: z.string().optional(),
+          }),
+        )
+        .min(1),
+      /** 激活哪个配置档（须存在于 profiles 内）。 */
+      active: z.string().min(1),
+      /** 仅注入当前激活配置档的 key（不落盘）。 */
+      apiKey: z.string().optional(),
+    }),
+  }),
+  z.object({
+    id: zId,
+    method: z.literal("models.list"),
+    params: z.object({
+      provider: z.string(),
+      baseUrl: z.string().optional(),
+      /** key 所在环境变量名（不传则 core 用默认 AGENT_API_KEY）。 */
+      apiKeyEnvName: z.string().optional(),
+      /** 仅用于本次拉取的 key（不落盘）。 */
+      apiKey: z.string().optional(),
+    }),
+  }),
 ]);
 
 /** 具体的一条合法请求（`zRequest.safeParse` 通过后即为该类型）。 */

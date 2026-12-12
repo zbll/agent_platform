@@ -11,21 +11,22 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
-import type { McpServerConfig, McpServerInfo, ProviderConfig } from "@agent-platform/shared";
+import type { McpServerConfig, McpServerInfo, ProviderConfig, ProviderProfile } from "@agent-platform/shared";
 
 const PROVIDERS: { value: string; label: string; hint: string }[] = [
   { value: "mock", label: "mock（开发替身）", hint: "无需 key / 网络" },
-  { value: "openai-compatible", label: "OpenAI 兼容（DeepSeek/豆包/通义…）", hint: "需 AGENT_API_KEY + baseURL" },
-  { value: "anthropic", label: "Anthropic（Claude）", hint: "需 AGENT_API_KEY" },
+  { value: "openai-compatible", label: "OpenAI 兼容（DeepSeek/豆包/通义…）", hint: "需 key + baseURL" },
+  { value: "anthropic", label: "Anthropic（Claude）", hint: "需 key" },
   { value: "ollama", label: "Ollama（本地）", hint: "无需 key" },
 ];
 
-export interface SettingsInput {
+/** 设置页里一条 provider 配置档的编辑形态（字段全用字符串便于 Input 绑定）。 */
+interface ProfileRow {
+  name: string;
   provider: string;
   model: string;
-  baseUrl?: string;
-  apiKeyEnvName?: string;
-  apiKey?: string;
+  baseUrl: string;
+  apiKeyEnvName: string;
 }
 
 /** 设置页里一行 MCP server 的编辑形态。 */
@@ -43,38 +44,98 @@ interface SettingsDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   getConfig: () => Promise<ProviderConfig>;
-  saveConfig: (input: SettingsInput) => Promise<ProviderConfig>;
+  saveProfiles: (input: { profiles: ProviderProfile[]; active: string; apiKey?: string }) => Promise<ProviderConfig>;
   checkConfig: () => Promise<{ ok: boolean; message: string }>;
+  listModels: (params: {
+    provider: string;
+    baseUrl?: string;
+    apiKeyEnvName?: string;
+    apiKey?: string;
+  }) => Promise<{ models: string[]; error?: string }>;
   getMcp: () => Promise<McpServerInfo[]>;
   saveMcp: (servers: Record<string, McpServerConfig>) => Promise<McpServerInfo[]>;
 }
 
-/** 设置页：模型 provider + MCP 服务，均保存即生效。 */
+const field =
+  "h-8 rounded-md border border-input bg-background px-2.5 text-sm outline-none focus:border-ring focus:ring-2 focus:ring-ring/50";
+
+/** 设置页：多套 provider 配置档（可切换）+ MCP 服务，保存即生效。 */
 export function SettingsDialog(props: SettingsDialogProps) {
-  const { open, onOpenChange, getConfig, saveConfig, checkConfig, getMcp, saveMcp } = props;
-  const [provider, setProvider] = useState("mock");
-  const [model, setModel] = useState("mock-default");
-  const [baseUrl, setBaseUrl] = useState("");
-  const [apiKeyEnv, setApiKeyEnv] = useState("AGENT_API_KEY");
+  const { open, onOpenChange, getConfig, saveProfiles, checkConfig, listModels, getMcp, saveMcp } = props;
+  const [profiles, setProfiles] = useState<ProfileRow[]>([]);
+  const [editIndex, setEditIndex] = useState(0);
+  const [activeName, setActiveName] = useState<string | null>(null);
   const [apiKey, setApiKey] = useState("");
   const [keySet, setKeySet] = useState(false);
+  const [models, setModels] = useState<string[]>([]);
+  const [modelsLoading, setModelsLoading] = useState(false);
+  const [modelsError, setModelsError] = useState<string | null>(null);
   const [rows, setRows] = useState<ServerRow[]>([]);
   const [notice, setNotice] = useState<{ kind: "ok" | "err"; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
 
-  // 打开时预填模型配置与 MCP 服务
+  const cur = profiles[editIndex];
+
+  /** 从 Base URL 拉取模型列表（默认按当前编辑的配置档）。失败只提示，不影响手输。 */
+  const fetchModels = async (
+    p = cur?.provider ?? "mock",
+    b = cur?.baseUrl ?? "",
+    key = apiKey,
+    envName = cur?.apiKeyEnvName ?? "AGENT_API_KEY",
+  ) => {
+    setModelsLoading(true);
+    setModelsError(null);
+    try {
+      const r = await listModels({
+        provider: p,
+        baseUrl: b.trim() || undefined,
+        apiKey: key || undefined,
+        apiKeyEnvName: envName.trim() || undefined,
+      });
+      setModels(r.models);
+      setModelsError(r.error ?? null);
+    } catch (e) {
+      setModelsError((e as Error).message);
+    } finally {
+      setModelsLoading(false);
+    }
+  };
+
+  // 打开时预填配置档与 MCP 服务
   useEffect(() => {
     if (!open) return;
     let alive = true;
     setNotice(null);
+    setApiKey("");
     getConfig()
       .then((c) => {
         if (!alive) return;
-        setProvider(c.provider);
-        setModel(c.model);
-        setBaseUrl(c.baseUrl ?? "");
-        setApiKeyEnv(c.apiKeyEnvName);
+        const list: ProfileRow[] = (
+          c.profiles && c.profiles.length > 0
+            ? c.profiles
+            : [
+                {
+                  name: c.activeName ?? "default",
+                  provider: c.provider,
+                  model: c.model,
+                  baseUrl: c.baseUrl,
+                  apiKeyEnvName: c.apiKeyEnvName,
+                },
+              ]
+        ).map((p) => ({
+          name: p.name,
+          provider: p.provider,
+          model: p.model,
+          baseUrl: p.baseUrl ?? "",
+          apiKeyEnvName: p.apiKeyEnvName ?? "AGENT_API_KEY",
+        }));
+        const idx = Math.max(0, list.findIndex((r) => r.name === c.activeName));
+        setProfiles(list);
+        setEditIndex(idx);
+        setActiveName(c.activeName ?? list[idx]?.name ?? null);
         setKeySet(c.keySet);
+        const r = list[idx];
+        if (r) void fetchModels(r.provider, r.baseUrl, "", r.apiKeyEnvName);
       })
       .catch((e) => alive && setNotice({ kind: "err", text: (e as Error).message }));
     getMcp()
@@ -99,6 +160,39 @@ export function SettingsDialog(props: SettingsDialogProps) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
 
+  const setField = (patch: Partial<ProfileRow>) =>
+    setProfiles((ps) => ps.map((p, i) => (i === editIndex ? { ...p, ...patch } : p)));
+
+  const selectProfile = (index: number) => {
+    setEditIndex(index);
+    const r = profiles[index];
+    if (r) void fetchModels(r.provider, r.baseUrl, apiKey, r.apiKeyEnvName);
+  };
+
+  const newProfile = () => {
+    const row: ProfileRow = {
+      name: `配置${profiles.length + 1}`,
+      provider: "mock",
+      model: "mock-default",
+      baseUrl: "",
+      apiKeyEnvName: "AGENT_API_KEY",
+    };
+    setProfiles((ps) => [...ps, row]);
+    const idx = profiles.length;
+    setEditIndex(idx);
+    void fetchModels("mock", "", apiKey, "AGENT_API_KEY");
+  };
+
+  const deleteProfile = () => {
+    if (profiles.length <= 1) return;
+    const next = profiles.filter((_, i) => i !== editIndex);
+    const idx = Math.max(0, editIndex - 1);
+    setProfiles(next);
+    setEditIndex(idx);
+    const r = next[idx];
+    if (r) void fetchModels(r.provider, r.baseUrl, apiKey, r.apiKeyEnvName);
+  };
+
   const doCheck = async () => {
     setBusy(true);
     setNotice(null);
@@ -113,29 +207,49 @@ export function SettingsDialog(props: SettingsDialogProps) {
   };
 
   const doSave = async () => {
-    if (!model.trim()) {
-      setNotice({ kind: "err", text: "模型名不能为空" });
+    if (profiles.length === 0) {
+      setNotice({ kind: "err", text: "至少需要一个配置档" });
       return;
     }
+    const seen = new Set<string>();
+    for (const p of profiles) {
+      const name = p.name.trim();
+      if (!name) {
+        setNotice({ kind: "err", text: "配置档名称不能为空" });
+        return;
+      }
+      if (seen.has(name)) {
+        setNotice({ kind: "err", text: `配置档名称重复：${name}` });
+        return;
+      }
+      seen.add(name);
+      if (!p.model.trim()) {
+        setNotice({ kind: "err", text: `配置档「${name}」的模型名为空` });
+        return;
+      }
+    }
+    const active = (profiles[editIndex]?.name ?? "").trim();
+    const payload: ProviderProfile[] = profiles.map((p) => ({
+      name: p.name.trim(),
+      provider: p.provider,
+      model: p.model.trim(),
+      baseUrl: p.baseUrl.trim() || undefined,
+      apiKeyEnvName: p.apiKeyEnvName.trim() || undefined,
+    }));
     setBusy(true);
     setNotice(null);
     try {
-      const c = await saveConfig({
-        provider,
-        model: model.trim(),
-        baseUrl: baseUrl.trim() || undefined,
-        apiKeyEnvName: apiKeyEnv.trim() || undefined,
-        apiKey: apiKey || undefined,
-      });
-      const hint =
-        c.provider === "mock" || c.provider === "ollama"
-          ? "已保存并即时生效（该 provider 不校验凭据）"
-          : c.keySet
-            ? "已保存并即时生效"
-            : "已保存并即时生效，但 key 尚未配置（见凭据检查）";
-      setNotice({ kind: "ok", text: hint });
+      const c = await saveProfiles({ profiles: payload, active, apiKey: apiKey || undefined });
+      setActiveName(c.activeName ?? active);
       setKeySet(c.keySet);
       setApiKey("");
+      const hint =
+        c.provider === "mock" || c.provider === "ollama"
+          ? `已保存 ${payload.length} 个配置档，当前「${active}」已生效（该 provider 不校验凭据）`
+          : c.keySet
+            ? `已保存 ${payload.length} 个配置档，当前「${active}」已生效`
+            : `已保存 ${payload.length} 个配置档，当前「${active}」已生效，但 key 尚未配置`;
+      setNotice({ kind: "ok", text: hint });
     } catch (e) {
       setNotice({ kind: "err", text: (e as Error).message });
     } finally {
@@ -150,7 +264,7 @@ export function SettingsDialog(props: SettingsDialogProps) {
     const names = new Set<string>();
     for (const r of rows) {
       const name = r.name.trim();
-      if (!name) continue; // 空名称行视为未填写，忽略
+      if (!name) continue;
       if (!r.command.trim()) {
         setNotice({ kind: "err", text: `MCP 服务「${name}」缺少命令` });
         return;
@@ -201,61 +315,135 @@ export function SettingsDialog(props: SettingsDialogProps) {
     }
   };
 
-  const field = "h-8 rounded-md border border-input bg-background px-2.5 text-sm outline-none focus:border-ring focus:ring-2 focus:ring-ring/50";
-
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent>
         <DialogHeader>
           <DialogTitle>设置</DialogTitle>
-          <DialogDescription>模型与 MCP 服务，保存后即时生效（有任务运行时会拒绝保存）。</DialogDescription>
+          <DialogDescription>模型配置档可存多套并切换；保存后即时生效（有任务运行时会拒绝保存）。</DialogDescription>
         </DialogHeader>
 
         <div className="max-h-[55vh] space-y-5 overflow-y-auto pr-1">
-          {/* 模型配置 */}
+          {/* 模型配置档 */}
           <div className="space-y-3">
-            <label className="block space-y-1">
-              <span className="text-xs text-muted-foreground">Provider</span>
+            <div className="flex items-center gap-2">
+              <span className="shrink-0 text-xs text-muted-foreground">配置档</span>
               <select
-                value={provider}
-                onChange={(e) => setProvider(e.target.value)}
-                className={cn(field, "w-full cursor-pointer")}
+                value={editIndex}
+                onChange={(e) => selectProfile(Number(e.target.value))}
+                className={cn(field, "min-w-0 flex-1 cursor-pointer")}
               >
-                {PROVIDERS.map((p) => (
-                  <option key={p.value} value={p.value}>
-                    {p.label}
+                {profiles.map((p, i) => (
+                  <option key={i} value={i}>
+                    {(p.name || `配置${i + 1}`) + (p.name === activeName ? "（当前）" : "")}
                   </option>
                 ))}
               </select>
-              <span className="block text-[11px] text-muted-foreground">
-                {PROVIDERS.find((p) => p.value === provider)?.hint}
-              </span>
-            </label>
-
-            <label className="block space-y-1">
-              <span className="text-xs text-muted-foreground">模型名</span>
-              <Input value={model} onChange={(e) => setModel(e.target.value)} placeholder="如 deepseek-chat / claude-sonnet-5-5 / mock-default" />
-            </label>
-
-            <label className="block space-y-1">
-              <span className="text-xs text-muted-foreground">Base URL（OpenAI 兼容 / Ollama 可填）</span>
-              <Input value={baseUrl} onChange={(e) => setBaseUrl(e.target.value)} placeholder="如 https://api.deepseek.com" />
-            </label>
-
-            <label className="block space-y-1">
-              <span className="text-xs text-muted-foreground">API Key 环境变量名</span>
-              <Input value={apiKeyEnv} onChange={(e) => setApiKeyEnv(e.target.value)} placeholder="AGENT_API_KEY" />
-            </label>
-
-            <div className="space-y-1">
-              <span className="block text-xs text-muted-foreground">API Key（可选，仅注入本次运行，不写入磁盘）</span>
-              <div className="flex gap-2">
-                <Input type="password" value={apiKey} onChange={(e) => setApiKey(e.target.value)} placeholder={keySet ? "已配置（环境变量）" : "未配置"} className="flex-1" />
-                <Button variant="outline" onClick={doCheck} disabled={busy}>
-                  检查凭据
-                </Button>
-              </div>
+              <Button variant="outline" size="sm" onClick={newProfile} disabled={busy}>
+                <Plus />
+                新建
+              </Button>
+              <Button
+                variant="ghost"
+                size="icon"
+                className="size-7 shrink-0"
+                onClick={deleteProfile}
+                disabled={profiles.length <= 1 || busy}
+                aria-label="删除配置档"
+              >
+                <Trash2 className="size-3.5" />
+              </Button>
             </div>
+
+            {cur && (
+              <>
+                <label className="block space-y-1">
+                  <span className="text-xs text-muted-foreground">名称</span>
+                  <Input value={cur.name} onChange={(e) => setField({ name: e.target.value })} placeholder="如 deepseek / ollama" />
+                </label>
+
+                <label className="block space-y-1">
+                  <span className="text-xs text-muted-foreground">Provider</span>
+                  <select
+                    value={cur.provider}
+                    onChange={(e) => {
+                      setField({ provider: e.target.value });
+                      void fetchModels(e.target.value, cur.baseUrl, apiKey, cur.apiKeyEnvName);
+                    }}
+                    className={cn(field, "w-full cursor-pointer")}
+                  >
+                    {PROVIDERS.map((p) => (
+                      <option key={p.value} value={p.value}>
+                        {p.label}
+                      </option>
+                    ))}
+                  </select>
+                  <span className="block text-[11px] text-muted-foreground">
+                    {PROVIDERS.find((p) => p.value === cur.provider)?.hint}
+                  </span>
+                </label>
+
+                <label className="block space-y-1">
+                  <span className="text-xs text-muted-foreground">模型名（可从列表选择，也可手动输入）</span>
+                  <div className="flex gap-2">
+                    <Input
+                      list="model-options"
+                      value={cur.model}
+                      onChange={(e) => setField({ model: e.target.value })}
+                      placeholder="如 deepseek-chat / claude-sonnet-5-5 / mock-default"
+                      className="flex-1"
+                    />
+                    <datalist id="model-options">
+                      {models.map((m) => (
+                        <option key={m} value={m} />
+                      ))}
+                    </datalist>
+                    <Button variant="outline" onClick={() => void fetchModels()} disabled={modelsLoading || busy}>
+                      {modelsLoading ? "获取中…" : "获取模型"}
+                    </Button>
+                  </div>
+                  {modelsError ? (
+                    <span className="block text-[11px] text-amber-600">
+                      无法获取模型列表：{modelsError}（可手动输入）
+                    </span>
+                  ) : models.length > 0 ? (
+                    <span className="block text-[11px] text-muted-foreground">
+                      共 {models.length} 个可选模型，点击输入框选择
+                    </span>
+                  ) : null}
+                </label>
+
+                <label className="block space-y-1">
+                  <span className="text-xs text-muted-foreground">Base URL（OpenAI 兼容 / Ollama 可填）</span>
+                  <Input value={cur.baseUrl} onChange={(e) => setField({ baseUrl: e.target.value })} placeholder="如 https://api.deepseek.com" />
+                </label>
+
+                <label className="block space-y-1">
+                  <span className="text-xs text-muted-foreground">API Key 环境变量名</span>
+                  <Input
+                    value={cur.apiKeyEnvName}
+                    onChange={(e) => setField({ apiKeyEnvName: e.target.value })}
+                    placeholder="AGENT_API_KEY"
+                  />
+                </label>
+
+                <div className="space-y-1">
+                  <span className="block text-xs text-muted-foreground">API Key（可选，仅注入当前档，不写盘）</span>
+                  <div className="flex gap-2">
+                    <Input
+                      type="password"
+                      value={apiKey}
+                      onChange={(e) => setApiKey(e.target.value)}
+                      placeholder={keySet ? "已配置（环境变量）" : "未配置"}
+                      className="flex-1"
+                    />
+                    <Button variant="outline" onClick={doCheck} disabled={busy}>
+                      检查凭据
+                    </Button>
+                  </div>
+                </div>
+              </>
+            )}
           </div>
 
           {/* MCP 服务 */}
@@ -332,7 +520,7 @@ export function SettingsDialog(props: SettingsDialogProps) {
           <Button variant="outline" onClick={() => onOpenChange(false)} disabled={busy}>
             关闭
           </Button>
-          <Button onClick={doSave} disabled={busy}>
+          <Button onClick={doSave} disabled={busy || !cur}>
             {busy ? "处理中…" : "保存模型"}
           </Button>
         </DialogFooter>

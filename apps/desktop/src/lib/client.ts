@@ -2,6 +2,7 @@ import type {
   McpServerConfig,
   McpServerInfo,
   ProviderConfig,
+  ProviderProfile,
   ResumeDecision,
   ServerEvent,
   SessionMeta,
@@ -150,6 +151,26 @@ export class AgentClient {
   /** 检查当前 provider 凭据是否就绪。 */
   configCheck(): Promise<{ ok: boolean; message: string }> {
     return this.request("config.check") as Promise<{ ok: boolean; message: string }>;
+  }
+
+  /** 切换到某个已保存的配置档。 */
+  activateProfile(name: string): Promise<ProviderConfig> {
+    return this.request("config.activate", { name }) as Promise<ProviderConfig>;
+  }
+
+  /** 保存整套配置档并激活指定档。 */
+  saveProfiles(input: { profiles: ProviderProfile[]; active: string; apiKey?: string }): Promise<ProviderConfig> {
+    return this.request("config.saveProfiles", input) as Promise<ProviderConfig>;
+  }
+
+  /** 从 provider 的 Base URL 拉取模型名列表。 */
+  listModels(params: {
+    provider: string;
+    baseUrl?: string;
+    apiKeyEnvName?: string;
+    apiKey?: string;
+  }): Promise<{ models: string[]; error?: string }> {
+    return this.request("models.list", params) as Promise<{ models: string[]; error?: string }>;
   }
 
   /** 列出已配置的 MCP server 及连接状态、配置。 */

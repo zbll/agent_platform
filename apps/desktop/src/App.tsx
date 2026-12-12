@@ -33,13 +33,17 @@ export default function App() {
         onCancel={() => void agent.cancelRun()}
         onDecide={(allows, always) => void agent.decide(allows, always)}
         onAnswer={(text) => void agent.answer(text)}
+        profiles={agent.profiles}
+        activeProfile={agent.activeProfile}
+        onSwitchProfile={(name) => void agent.switchProfile(name)}
       />
       <SettingsDialog
         open={settingsOpen}
         onOpenChange={setSettingsOpen}
         getConfig={agent.getProviderConfig}
-        saveConfig={agent.saveProviderConfig}
+        saveProfiles={agent.saveProfiles}
         checkConfig={agent.checkProviderConfig}
+        listModels={agent.listModels}
         getMcp={agent.getMcpServers}
         saveMcp={agent.saveMcpServers}
       />
