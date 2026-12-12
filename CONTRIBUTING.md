@@ -3,6 +3,11 @@
 感谢你愿意参与 Agent Platform。这个项目是本地优先的桌面 agent，核心用 Bun + LangGraph，
 桌面壳用 Tauri 2。开始之前请先读 [README.md](README.md) 与 [docs/architecture.md](docs/architecture.md)。
 
+## 项目定位
+
+本项目主要用于学习与技术研究，不代表生产级质量承诺。欢迎提交 issue 与 PR，但不保证响应时间、
+评审周期或合并结果；提交前请先确认改动范围，并尽量附带测试或复现步骤。
+
 ## 环境要求
 
 | 依赖 | 版本 | 说明 |

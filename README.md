@@ -157,10 +157,13 @@ AGENT_WS_TOKEN=your-token ./apps/core/dist/agent-core
 
 ## 反馈与问题
 
-- 开发环境、代码规范与提交约定见 [CONTRIBUTING.md](CONTRIBUTING.md)。
+- 欢迎通过 GitHub issue 反馈问题与建议，也欢迎提交 PR；开发环境与提交约定见 [CONTRIBUTING.md](CONTRIBUTING.md)。
 - 变更记录见 [CHANGELOG.md](CHANGELOG.md)。
-- 问题与建议可通过 GitHub issue 反馈。
 - 安全漏洞请按 [SECURITY.md](SECURITY.md) 私密报告，不要公开 issue。
+
+## 免责声明
+
+本项目仅用于个人学习与技术研究，不是生产级软件，也不提供任何形式的可用性、正确性或稳定性保证。软件及其产出物（包括但不限于生成的代码、文本、文件、工具调用结果）均按“现状”提供，可能存在错误或遗漏；因使用本项目或其产出物造成的任何直接或间接损失，作者不承担责任。使用时请自行评估风险，并遵守相关法律法规与第三方服务条款。
 
 ## 许可证
 
