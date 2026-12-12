@@ -170,6 +170,8 @@ export const zRequest = z.discriminatedUnion("method", [
       baseUrl: z.string().optional(),
       /** 用哪个配置档已保存的 key 去拉取（不传则不带认证）。 */
       profileName: z.string().optional(),
+      /** 直接提供明文 key（用于设置页"检查凭据"校验尚未保存的输入）。 */
+      apiKey: z.string().optional(),
     }),
   }),
 ]);

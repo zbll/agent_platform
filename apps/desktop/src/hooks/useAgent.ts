@@ -45,6 +45,8 @@ interface AgentState {
   profiles: ProviderProfile[];
   activeProfile: string | null;
   activeModel: string | null;
+  /** 配置档每次保存/切换后自增；聊天区据此重拉模型列表（Key 变了但档名/地址没变时也能刷新）。 */
+  configRevision: number;
 }
 
 type Action =
@@ -120,7 +122,13 @@ function reducer(s: AgentState, a: Action): AgentState {
     case "error":
       return { ...s, error: a.error, phase: null };
     case "config":
-      return { ...s, profiles: a.profiles, activeProfile: a.activeProfile, activeModel: a.activeModel };
+      return {
+        ...s,
+        profiles: a.profiles,
+        activeProfile: a.activeProfile,
+        activeModel: a.activeModel,
+        configRevision: s.configRevision + 1,
+      };
   }
 }
 
@@ -138,6 +146,7 @@ const initial: AgentState = {
   profiles: [],
   activeProfile: null,
   activeModel: null,
+  configRevision: 0,
 };
 
 /**
@@ -432,7 +441,7 @@ export function useAgent() {
   }, []);
 
   const listModels = useCallback(
-    async (params: { provider: string; baseUrl?: string; profileName?: string }) => {
+    async (params: { provider: string; baseUrl?: string; profileName?: string; apiKey?: string }) => {
       const client = clientRef.current;
       if (!client) throw new Error("未连接 core");
       return client.listModels(params);

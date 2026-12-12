@@ -41,6 +41,7 @@ interface SettingsDialogProps {
     provider: string;
     baseUrl?: string;
     profileName?: string;
+    apiKey?: string;
   }) => Promise<{ models: string[]; error?: string }>;
   getMcp: () => Promise<McpServerInfo[]>;
   saveMcp: (servers: Record<string, McpServerConfig>) => Promise<McpServerInfo[]>;

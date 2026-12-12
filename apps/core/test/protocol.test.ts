@@ -77,6 +77,14 @@ describe("WS 协议校验", () => {
     expect(
       zRequest.safeParse({ id: 16, method: "models.list", params: { provider: "openai-compatible" } }).success,
     ).toBe(true);
+    // 可带明文 key 校验尚未保存的输入
+    expect(
+      zRequest.safeParse({
+        id: 161,
+        method: "models.list",
+        params: { provider: "openai-compatible", apiKey: "sk-test" },
+      }).success,
+    ).toBe(true);
     expect(zRequest.safeParse({ id: 17, method: "models.list", params: {} }).success).toBe(false);
   });
 

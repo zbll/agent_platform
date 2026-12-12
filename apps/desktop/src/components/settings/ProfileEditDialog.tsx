@@ -21,6 +21,7 @@ interface ProfileEditDialogProps {
     provider: string;
     baseUrl?: string;
     profileName?: string;
+    apiKey?: string;
   }) => Promise<{ models: string[]; error?: string }>;
   onPatchDraft: (patch: Partial<ProfileRow>) => void;
   onApiKeyChange: (value: string) => void;
@@ -51,6 +52,8 @@ export function ProfileEditDialog(props: ProfileEditDialogProps) {
         provider: profileEdit.draft.provider,
         baseUrl: profileEdit.draft.baseUrl.trim() || undefined,
         profileName: name || undefined,
+        // 输入框里填了新 key 时优先校验它（尚未保存也能检查）；否则用已保存的 key。
+        apiKey: profileEdit.apiKey.trim() || undefined,
       });
       setCheckMsg(
         r.error

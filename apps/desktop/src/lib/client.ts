@@ -182,11 +182,12 @@ export class AgentClient {
     return this.request("config.saveProfiles", input) as Promise<ProviderConfig>;
   }
 
-  /** 从 provider 的 Base URL 拉取模型名列表（用指定配置档已保存的 key）。 */
+  /** 从 provider 的 Base URL 拉取模型名列表（用指定配置档已保存的 key，或直接给明文 key 做校验）。 */
   listModels(params: {
     provider: string;
     baseUrl?: string;
     profileName?: string;
+    apiKey?: string;
   }): Promise<{ models: string[]; error?: string }> {
     return this.request("models.list", params) as Promise<{ models: string[]; error?: string }>;
   }

@@ -410,13 +410,15 @@ export class AgentRuntime {
     return { ok: false, message: "缺少 API Key（请在该配置档填入）" };
   }
 
-  /** 从 provider 的 Base URL 拉取可用模型列表（用该配置档已保存的 key）。 */
+  /** 从 provider 的 Base URL 拉取可用模型列表（优先用显式传入的 key，否则用该档已保存的 key）。 */
   async listModels(params: {
     provider: string;
     baseUrl?: string;
     profileName?: string;
+    apiKey?: string;
   }): Promise<{ models: string[]; error?: string }> {
-    const apiKey = params.profileName ? this.profileKeys.get(params.profileName) : undefined;
+    const apiKey =
+      params.apiKey ?? (params.profileName ? this.profileKeys.get(params.profileName) : undefined);
     return listAvailableModels({ provider: params.provider, baseUrl: params.baseUrl, apiKey });
   }
 

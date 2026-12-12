@@ -32,6 +32,8 @@ interface ChatAreaProps {
   profiles: ProviderProfile[];
   activeProfile: string | null;
   activeModel: string | null;
+  /** 配置档保存/切换次数；变化时重拉模型列表（Key 改了但档名/地址不变也能刷新）。 */
+  configRevision: number;
   /** 选中模型后写回当前生效档。 */
   onSelectModel: (model: string) => void;
   /** 从 Base URL 拉取模型列表（用当前生效档已保存的 key）。 */
@@ -39,6 +41,7 @@ interface ChatAreaProps {
     provider: string;
     baseUrl?: string;
     profileName?: string;
+    apiKey?: string;
   }) => Promise<{ models: string[]; error?: string }>;
 }
 
@@ -71,6 +74,7 @@ export function ChatArea(props: ChatAreaProps) {
     profiles,
     activeProfile,
     activeModel,
+    configRevision,
     onSelectModel,
     listModels,
   } = props;
@@ -111,7 +115,7 @@ export function ChatArea(props: ChatAreaProps) {
     return () => {
       alive = false;
     };
-  }, [provider, baseUrl, activeProfile, listModels]);
+  }, [provider, baseUrl, activeProfile, configRevision, listModels]);
 
   const handleSend = () => {
     const t = text.trim();

@@ -37,6 +37,7 @@ export default function App() {
         profiles={agent.profiles}
         activeProfile={agent.activeProfile}
         activeModel={agent.activeModel}
+        configRevision={agent.configRevision}
         onSelectModel={(m) => void agent.selectModel(m)}
         listModels={agent.listModels}
       />
