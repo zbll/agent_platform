@@ -251,14 +251,26 @@ export function useAgent() {
     [state.activeId],
   );
 
-  /** 响应审批（core 语义：放行集合之外的调用一律拒绝）。 */
+  /** 响应审批（core 语义：放行集合之外的调用一律拒绝；`always` 为本会话免审批工具名）。 */
   const decide = useCallback(
-    async (allows: string[]) => {
+    async (allows: string[], always?: string[]) => {
       const client = clientRef.current;
       if (!client || !state.activeId || !state.pendingAction) return;
       dispatch({ type: "clearpending" });
       dispatch({ type: "running", running: true });
-      await client.resume(state.activeId, { allows });
+      await client.resume(state.activeId, { kind: "tool_approval", allows, always });
+    },
+    [state.activeId, state.pendingAction],
+  );
+
+  /** 回答一次澄清（ask_user 挂起）。 */
+  const answer = useCallback(
+    async (text: string) => {
+      const client = clientRef.current;
+      if (!client || !state.activeId || !state.pendingAction) return;
+      dispatch({ type: "clearpending" });
+      dispatch({ type: "running", running: true });
+      await client.resume(state.activeId, { kind: "ask_user", answer: text });
     },
     [state.activeId, state.pendingAction],
   );
@@ -351,6 +363,7 @@ export function useAgent() {
     ...state,
     send,
     decide,
+    answer,
     cancelRun,
     createSession,
     switchSession,

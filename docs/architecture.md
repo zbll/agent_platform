@@ -166,6 +166,9 @@ graph LR
    - 该机制在本机已实测通过（见 §2.2）。
 3. **execute_tools 节点**：执行已批准的 `tool_calls`（自实现，非 langgraph 内置 `ToolNode`——需要按审批结果过滤执行）。沙箱与策略在工具层强制，审批只是 UX 前置。
 4. 循环回到 agent 节点，直到不再产生 `tool_calls`。
+5. **澄清分支**：若 agent 调用 `ask_user`，条件边转入 `ask` 节点，用
+   `interrupt({ kind: "ask_user", question, options? })` 挂起；`resume` 值为回答文本，
+   回填成该调用的 `ToolMessage` 后回到 agent。同轮其余工具调用原样留给随后的审批节点。
 
 ### 4.4 多轮与恢复
 
@@ -208,8 +211,8 @@ graph TB
 含 shell 的通用命令执行**不在 v1**（办公场景风险/收益不值）。
 
 > **实现状态**：`web_fetch`、`write_memo`（= file_write 的最小实现）、`file_list`、`file_read`、
-> `doc_read`（pdf/docx/xlsx/pptx 本地解析）已实现；`web_search`、`doc_extract`、`doc_transform`、
-> `ask_user` 待实现。
+> `doc_read`（pdf/docx/xlsx/pptx 本地解析）、`ask_user`（澄清，由独立 `ask` 节点 interrupt 实现）已实现；
+> `web_search`、`doc_extract`、`doc_transform` 待实现。
 
 ### 6.2 权限模型
 
@@ -217,7 +220,9 @@ graph TB
 - 策略引擎按 [工具, 参数, 上下文] 三元组判级：
   - `low`：自动放行；
   - `medium`/`high`：挂起等审批（§4.3）；
-  - 工作中常用操作（如同一文件频繁追加）支持"本次会话免审批一次"的会话级放行。
+  - 工作中常用操作（如同一文件频繁追加）支持"本次会话免审批"的会话级放行。
+    **已实现**：审批面板可勾选「本会话内该工具不再询问」，运行时按 `sessionId → Set<工具名>`
+    记录（进程内内存），后续轮到同名工具由审批节点直接放行、不再挂起（v1 按工具名，非按参数）。
 - 沙箱在工具实现层强制（不是只靠提示词）：路径白名单、网络地址黑名单、超时与大小上限。即使模型被诱导，沙箱也不放行。
 
 ### 6.3 工具结果回传
@@ -260,7 +265,7 @@ graph TB
 | `session.create` | `{ workspace? }` | 新建会话，返回 `session_id` |
 | `session.list` / `session.get` | | 会话管理 |
 | `run.invoke` | `{ session_id, content }` | 发起一轮 agent 运行 |
-| `run.resume` | `{ session_id, decision }` | 恢复 interrupt（审批/澄清） |
+| `run.resume` | `{ session_id, decision }`，`decision.kind` 为 `tool_approval`（`allows`/`always`）或 `ask_user`（`answer`） | 恢复 interrupt（审批/澄清） |
 | `run.cancel` | `{ session_id }` | 中止 |
 | `config.get` / `config.set` / `config.check` | 设置读写与凭据检查 | 配置管理（model 段已实现） |
 | `mcp.list` / `mcp.set` | 查询状态 / 替换 `[mcp.servers]` 并重连 | MCP 服务管理（v1 已实现，设置页可增删改） |

@@ -28,7 +28,7 @@ describe("checkpoint 持久化", () => {
 
         // 从挂起点继续：拒绝该调用
         const events2: unknown[] = [];
-        const resumed = await rt2.resume(session.id, { allows: [] }, (e) => events2.push(e));
+        const resumed = await rt2.resume(session.id, { kind: "tool_approval", allows: [] }, (e) => events2.push(e));
         expect(resumed.finished).toBe(true);
         const msgs = await rt2.messages(session.id);
         expect(msgs.some((m) => m.role === "tool" && m.content.includes("拒绝"))).toBe(true);

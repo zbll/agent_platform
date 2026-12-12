@@ -8,6 +8,7 @@ import type { AppConfig } from "../config";
  * 开发用假模型：无需任何 key / 网络，专为离线测试与本地演示。
  *
  * 规则（设计成能测到完整闭环）：
+ *  - 最后一条用户消息包含「询问|clarify」→ 产生一次 `ask_user` 澄清调用；
  *  - 最后一条用户消息包含「备忘|记录」→ 产生一次 `write_memo` 工具调用；
  *  - 最后一条消息是工具结果 → 回答一句（**不再**调用工具，模拟模型拿到结果后收尾）；
  *  - 否则回显收到的消息（前缀 `[mock]`）。
@@ -27,6 +28,16 @@ function inferToolCalls(messages: BaseMessage[]): ToolCall[] {
   const last = messages[messages.length - 1];
   if (!(last instanceof HumanMessage)) return [];
   const text = typeof last.content === "string" ? last.content : JSON.stringify(last.content);
+  if (/询问|clarify/.test(text)) {
+    toolCallSeq += 1;
+    return [
+      {
+        id: `mock-toolcall-${toolCallSeq}`,
+        name: "ask_user",
+        args: { question: "请补充要处理的具体内容？", options: ["周报", "备忘录"] },
+      },
+    ];
+  }
   if (/备忘|记录/.test(text)) {
     toolCallSeq += 1;
     return [

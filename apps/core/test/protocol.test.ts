@@ -25,9 +25,24 @@ describe("WS 协议校验", () => {
     const ok = zRequest.safeParse({
       id: 2,
       method: "run.resume",
-      params: { sessionId: "s1", action: "approve", decision: { allows: ["a", "b"] } },
+      params: { sessionId: "s1", decision: { kind: "tool_approval", allows: ["a", "b"] } },
     });
     expect(ok.success).toBe(true);
+  });
+
+  it("resume 接受 ask_user 回答，拒绝缺 kind 的决策", () => {
+    const ask = zRequest.safeParse({
+      id: 3,
+      method: "run.resume",
+      params: { sessionId: "s1", decision: { kind: "ask_user", answer: "周报" } },
+    });
+    expect(ask.success).toBe(true);
+    const bad = zRequest.safeParse({
+      id: 4,
+      method: "run.resume",
+      params: { sessionId: "s1", decision: { allows: ["a"] } },
+    });
+    expect(bad.success).toBe(false);
   });
 
   it("config.get / config.check 通过", () => {

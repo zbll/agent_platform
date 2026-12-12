@@ -7,6 +7,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { MessageView } from "@/components/MessageView";
 import { ToolLog } from "@/components/ToolLog";
 import { ApprovalPanel } from "@/components/ApprovalPanel";
+import { AskPanel } from "@/components/AskPanel";
 import type { UiMessage, ToolLogEntry } from "@/hooks/useAgent";
 
 interface ChatAreaProps {
@@ -19,12 +20,13 @@ interface ChatAreaProps {
   error: string | null;
   onSend: (text: string) => void;
   onCancel: () => void;
-  onDecide: (allows: string[]) => void;
+  onDecide: (allows: string[], always: string[]) => void;
+  onAnswer: (text: string) => void;
 }
 
-/** 主聊天区：消息列表 + 流式打字 + 工具日志 + 输入框 + 审批抽屉。 */
+/** 主聊天区：消息列表 + 流式打字 + 工具日志 + 输入框 + 审批/澄清抽屉。 */
 export function ChatArea(props: ChatAreaProps) {
-  const { activeId, messages, liveText, tools, pendingAction, running, error, onSend, onCancel, onDecide } = props;
+  const { activeId, messages, liveText, tools, pendingAction, running, error, onSend, onCancel, onDecide, onAnswer } = props;
   const [text, setText] = useState("");
   const listRef = useRef<HTMLDivElement>(null);
 
@@ -106,6 +108,7 @@ export function ChatArea(props: ChatAreaProps) {
       </div>
 
       <ApprovalPanel action={pendingAction} onDecide={onDecide} />
+      <AskPanel action={pendingAction} onAnswer={onAnswer} />
     </div>
   );
 }

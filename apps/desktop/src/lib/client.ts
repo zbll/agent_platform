@@ -1,8 +1,8 @@
 import type {
-  ApprovalDecision,
   McpServerConfig,
   McpServerInfo,
   ProviderConfig,
+  ResumeDecision,
   ServerEvent,
   SessionMeta,
 } from "@agent-platform/shared";
@@ -110,13 +110,9 @@ export class AgentClient {
     return this.request("run.invoke", { sessionId, content }) as Promise<{ interrupted: unknown }>;
   }
 
-  /** 恢复挂起的审批。 */
-  resume(sessionId: string, decision: ApprovalDecision): Promise<{ interrupted: unknown }> {
-    return this.request("run.resume", {
-      sessionId,
-      action: "approve",
-      decision,
-    }) as Promise<{ interrupted: unknown }>;
+  /** 恢复挂起的审批 / 澄清（decision 带 kind 判别）。 */
+  resume(sessionId: string, decision: ResumeDecision): Promise<{ interrupted: unknown }> {
+    return this.request("run.resume", { sessionId, decision }) as Promise<{ interrupted: unknown }>;
   }
 
   cancel(sessionId: string): Promise<null> {

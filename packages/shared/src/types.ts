@@ -65,7 +65,17 @@ export interface ApprovalDecision {
   allows: string[];
   /** 预留：调用名 → 改写后的参数（按 `name` 而非 `id` 区分）。 */
   edited?: Record<string, Record<string, unknown>>;
+  /** 本次批准后希望「本会话内不再询问」的工具名（会话级免审批）。 */
+  always?: string[];
 }
+
+/**
+ * 一次 `run.resume` 的决策：审批放行结果，或对澄清问题的回答。
+ * 与 wire protocol 的 `run.resume.decision` 一一对应（带 `kind` 判别）。
+ */
+export type ResumeDecision =
+  | ({ kind: "tool_approval" } & ApprovalDecision)
+  | { kind: "ask_user"; answer: string };
 
 /**
  * 一次 interrupt 挂起动作：要么是需要审批的工具调用，要么是要用户澄清的问题。

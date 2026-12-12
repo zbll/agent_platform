@@ -13,34 +13,49 @@ import {
 
 interface ApprovalPanelProps {
   action: PendingAction | null;
-  onDecide: (allows: string[]) => void;
+  /** allows=放行的 callId；always=本会话免审批的工具名。 */
+  onDecide: (allows: string[], always: string[]) => void;
 }
 
 function riskVariant(risk: RiskLevel): "destructive" | "secondary" | "outline" {
   return risk === "high" ? "destructive" : risk === "medium" ? "secondary" : "outline";
 }
 
-/** 审批抽屉：展示待审批的工具调用（复选框默认全选），批准/全部拒绝。 */
+/** 审批抽屉：展示待审批的工具调用（复选框默认全选），批准/全部拒绝，可选本会话免审批。 */
 export function ApprovalPanel({ action, onDecide }: ApprovalPanelProps) {
   const [checked, setChecked] = useState<Set<string>>(new Set());
+  const [alwaysIds, setAlwaysIds] = useState<Set<string>>(new Set());
 
   useEffect(() => {
     if (action?.kind === "tool_approval") {
       setChecked(new Set(action.calls.map((c) => c.id)));
+      setAlwaysIds(new Set());
     }
   }, [action]);
 
   const open = action?.kind === "tool_approval";
   const calls = open && "calls" in action! ? action.calls : [];
 
-  const toggle = (id: string, on: boolean) => {
+  const toggleChecked = (id: string, on: boolean) =>
     setChecked((prev) => {
       const next = new Set(prev);
       if (on) next.add(id);
       else next.delete(id);
       return next;
     });
-  };
+  const toggleAlways = (id: string, on: boolean) =>
+    setAlwaysIds((prev) => {
+      const next = new Set(prev);
+      if (on) next.add(id);
+      else next.delete(id);
+      return next;
+    });
+
+  // 批准时对「已放行且勾了免审批」的调用按其工具名去重，产出 always 列表。
+  const collectAlways = () =>
+    [
+      ...new Set(calls.filter((c) => checked.has(c.id) && alwaysIds.has(c.id)).map((c) => c.name)),
+    ];
 
   return (
     <Dialog open={open}>
@@ -56,7 +71,7 @@ export function ApprovalPanel({ action, onDecide }: ApprovalPanelProps) {
                 type="checkbox"
                 className="mt-1.5 size-3.5"
                 checked={checked.has(c.id)}
-                onChange={(e) => toggle(c.id, e.target.checked)}
+                onChange={(e) => toggleChecked(c.id, e.target.checked)}
               />
               <span className="min-w-0 flex-1">
                 <span className="flex items-center gap-2">
@@ -66,15 +81,25 @@ export function ApprovalPanel({ action, onDecide }: ApprovalPanelProps) {
                 <pre className="mt-1 overflow-x-auto rounded bg-muted p-1.5 text-[11px]">
                   {JSON.stringify(c.args, null, 2)}
                 </pre>
+                <span className="mt-1 flex items-center gap-1.5 text-[11px] text-muted-foreground">
+                  <input
+                    type="checkbox"
+                    className="size-3"
+                    checked={alwaysIds.has(c.id)}
+                    disabled={!checked.has(c.id)}
+                    onChange={(e) => toggleAlways(c.id, e.target.checked)}
+                  />
+                  本会话内该工具不再询问
+                </span>
               </span>
             </label>
           ))}
         </div>
         <DialogFooter>
-          <Button variant="outline" onClick={() => onDecide([])}>
+          <Button variant="outline" onClick={() => onDecide([], [])}>
             全部拒绝
           </Button>
-          <Button onClick={() => onDecide([...checked])} disabled={checked.size === 0}>
+          <Button onClick={() => onDecide([...checked], collectAlways())} disabled={checked.size === 0}>
             批准 {checked.size} 项
           </Button>
         </DialogFooter>

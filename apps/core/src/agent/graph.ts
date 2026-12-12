@@ -21,10 +21,10 @@ import "../tools/registerBuiltins";
  * ReAct 图（设计文档 §4.3）：
  *
  *   START → agent → (有 tool_calls?) → approve → (批准?) → execute_tools → agent…
- *                       │无                     │拒绝
- *                       └→ END                  └→ agent（被告知拒绝）
+ *                       │无          │含 ask_user        │拒绝
+ *                       └→ END       └→ ask →…          └→ agent（被告知拒绝）
  *
- * approve 节点用 interrupt() 挂起，由外部（server 层）带着用户决策 resume。
+ * approve / ask 两个节点用 interrupt() 挂起，由外部（server 层）带着用户决策/回答 resume。
  */
 
 /**
@@ -49,6 +49,18 @@ type ToolSink = (payload: ToolEventPayload) => void;
 
 function toolSinkOf(config: RunnableConfig): ToolSink | undefined {
   return config.configurable?.[TOOL_SINK_KEY] as ToolSink | undefined;
+}
+
+/**
+ * 会话级免审批工具集合（`Set<string>`，工具有效名），经 config 逐 run 传入。
+ * 用户在某轮审批里标记「本会话免审批」后，运行时把工具名加进该集合，
+ * 后续轮到同一工具时审批节点直接放行、不再挂起。
+ */
+export const EXEMPT_TOOLS_KEY = "agentPlatformExemptTools";
+type ExemptTools = Set<string>;
+
+function exemptToolsOf(config: RunnableConfig): ExemptTools | undefined {
+  return config.configurable?.[EXEMPT_TOOLS_KEY] as ExemptTools | undefined;
 }
 
 /** agent 节点：让模型基于历史消息生成回复或工具调用。 */
@@ -86,19 +98,50 @@ function makeAgentNode(boundLl: Runnable<BaseMessage[], AIMessage>) {
  * 发前端渲染审批卡片）→ 挂起期间节点不 return，写不进 checkpoint →
  * 外部以 `Command({ resume: decision })` 恢复，`decision` 即 {ApprovalDecision}。
  *
+ * **会话级免审批**：经 config 传入的 `EXEMPT_TOOLS_KEY` 集合里的工具直接放行、
+ * 不进入挂起；若整批调用都免审批则完全不 interrupt。
+ *
  * **放行语义**：`decision.allows` 里的 callId 视为批准，其余一律拒绝——
  * "只放行 + 默认拒绝"让批量审批与"全拒"都走同一结构。被拒的工具回填一条
  * `ToolMessage` 供模型在下一轮看到"用户拒绝了 X"。
  *
  * 注意：{@link ApprovalDecision} 防止任意 resume 值（类型校验在 server/resume 层）。
  */
-async function approvalNode(s: AgentStateType): Promise<Partial<AgentStateType>> {
+async function approvalNode(
+  s: AgentStateType,
+  config: RunnableConfig,
+): Promise<Partial<AgentStateType>> {
   const calls = s.pendingCalls ?? [];
   const toolCtx: ToolContext = { workspace: s.context?.workspace };
+  const exempt = exemptToolsOf(config);
+
+  // 拆成「本会话已免审批」与「需要询问」两组，前者直接放行、不挂起。
+  const autoApproved: ToolCall[] = [];
+  const needApproval: ToolCall[] = [];
+  for (const c of calls) {
+    if (exempt?.has(c.name)) autoApproved.push(c);
+    else needApproval.push(c);
+  }
+
+  const now = () => new Date().toISOString();
+  const meta: AgentMeta[] = autoApproved.map((c) => ({
+    ts: now(),
+    type: "annotate",
+    text: `本会话免审批：${c.name}`,
+  }));
+
+  // 整批都免审批：不挂起，直接进入执行。
+  if (needApproval.length === 0) {
+    return {
+      approved: autoApproved.length ? autoApproved : undefined,
+      pendingCalls: undefined,
+      meta,
+    };
+  }
 
   const pendingAction: PendingAction = {
     kind: "tool_approval",
-    calls: calls.map((c, i) => {
+    calls: needApproval.map((c, i) => {
       const tool = getTool(c.name);
       const { risk, reason } = tool
         ? evaluateToolCall(tool, c.args, toolCtx)
@@ -118,8 +161,8 @@ async function approvalNode(s: AgentStateType): Promise<Partial<AgentStateType>>
   const decision = interrupt(pendingAction) as ApprovalDecision;
 
   const allowed = new Set(decision.allows);
-  const approved = calls.filter((c) => c.id && allowed.has(c.id));
-  const denied = calls.filter((c) => !c.id || !allowed.has(c.id));
+  const decidedApproved = needApproval.filter((c) => c.id && allowed.has(c.id));
+  const denied = needApproval.filter((c) => !c.id || !allowed.has(c.id));
 
   const deniedMessages: BaseMessage[] = denied.map(
     (c) =>
@@ -129,17 +172,63 @@ async function approvalNode(s: AgentStateType): Promise<Partial<AgentStateType>>
       }),
   );
 
-  const meta: AgentMeta[] = calls.map((c) => ({
-    ts: new Date().toISOString(),
-    type: "annotate",
-    text: c.id && allowed.has(c.id) ? `授权工具 ${c.name}` : `拒绝工具 ${c.name}`,
-  }));
+  for (const c of needApproval) {
+    meta.push({
+      ts: now(),
+      type: "annotate",
+      text: c.id && allowed.has(c.id) ? `授权工具 ${c.name}` : `拒绝工具 ${c.name}`,
+    });
+  }
 
+  const approved = [...autoApproved, ...decidedApproved];
   return {
     approved: approved.length ? approved : undefined,
     pendingCalls: undefined, // 已消费
     messages: deniedMessages,
     meta,
+  };
+}
+
+/**
+ * 澄清节点：处理 agent 产出的 `ask_user` 调用，挂起等用户回答。
+ *
+ * 与审批节点同构，但 resume 值是用户的**回答文本**（而非 {ApprovalDecision}）。
+ * 回答回填成该 `ask_user` 调用的 ToolMessage，模型据此继续；同轮其余工具调用
+ * 原样留在 `pendingCalls`，由随后的审批节点接手（见 buildGraph 的 ask 出边）。
+ */
+async function askNode(s: AgentStateType): Promise<Partial<AgentStateType>> {
+  const calls = s.pendingCalls ?? [];
+  const asks = calls.filter((c) => c.name === "ask_user");
+  const others = calls.filter((c) => c.name !== "ask_user");
+
+  // v1：并列多个 ask 时合并为一个问题展示，答案回填给全部 ask 调用。
+  const first = asks[0];
+  const rawArgs = (first?.args ?? {}) as { question?: unknown; options?: unknown };
+  const question =
+    typeof rawArgs.question === "string" && rawArgs.question.trim()
+      ? rawArgs.question.trim()
+      : "请补充必要的信息。";
+  const options = Array.isArray(rawArgs.options)
+    ? rawArgs.options.filter((o): o is string => typeof o === "string")
+    : undefined;
+
+  const action: PendingAction = { kind: "ask_user", question, options };
+  const answer = interrupt(action) as string;
+  const answerText = typeof answer === "string" ? answer : String(answer ?? "");
+
+  const messages: BaseMessage[] = asks.map(
+    (c) => new ToolMessage({ content: answerText, tool_call_id: c.id ?? "" }),
+  );
+  const meta: AgentMeta[] = asks.map((c) => ({
+    ts: new Date().toISOString(),
+    type: "annotate",
+    text: `澄清 ${c.name}`,
+  }));
+
+  return {
+    messages,
+    meta,
+    pendingCalls: others.length ? others : undefined,
   };
 }
 
@@ -260,14 +349,20 @@ export function buildGraph(model: BaseChatModel, checkpointer?: BaseCheckpointSa
 
   const graph = new StateGraph(AgentState)
     .addNode("agent", makeAgentNode(boundLl))
+    .addNode("ask", askNode)
     .addNode("approve", approvalNode)
     .addNode("execute_tools", executeToolsNode)
     .addEdge(START, "agent")
-    // agent 之后：本轮有 tool_calls 就进审批，否则结束。
+    // agent 之后：无工具调用 → 结束；含 ask_user → 澄清；否则 → 审批。
     .addConditionalEdges("agent", (s) => {
       const last = s.messages[s.messages.length - 1];
-      return last instanceof AIMessage && (last.tool_calls?.length ?? 0) > 0 ? "approve" : END;
+      if (!(last instanceof AIMessage) || (last.tool_calls?.length ?? 0) === 0) return END;
+      return last.tool_calls!.some((c) => c.name === "ask_user") ? "ask" : "approve";
     })
+    // 澄清后：同轮还有别的工具调用 → 走审批，否则回 agent 基于回答继续。
+    .addConditionalEdges("ask", (s) =>
+      s.pendingCalls && s.pendingCalls.length > 0 ? "approve" : "agent",
+    )
     // 审批之后：有批准的执行，否则回到 agent（让它看到拒绝信息）。
     .addConditionalEdges("approve", (s) =>
       s.approved && s.approved.length > 0 ? "execute_tools" : "agent",

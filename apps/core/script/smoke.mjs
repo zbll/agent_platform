@@ -80,7 +80,7 @@ try {
   const action = watcher.action;
   if (action) {
     console.log("-> 拒绝所有工具调用");
-    const res2 = await call("run.resume", { sessionId: session.id, action: "approve", decision: { allows: [] } });
+    const res2 = await call("run.resume", { sessionId: session.id, decision: { kind: "tool_approval", allows: [] } });
     console.log("resume 结果:", JSON.stringify(res2));
   }
 

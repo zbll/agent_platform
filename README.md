@@ -85,4 +85,6 @@ bun script/deepseek-smoke.ts
 - [x] M2 配置文件化（config.toml：provider/模型可经前端设置页保存并即时生效，key 不入盘）
 - [x] M2 MCP 集成 v1（stdio：`[mcp.servers]` 配置 + 设置页增删改，远端工具拉平进注册表；http/sse 后续）
 - [x] M3 前端 UI 骨架（会话 / 聊天流 / 工具卡片 / 审批抽屉 / 设置页）
+- [x] M4 澄清（`ask_user`，独立 ask 节点 interrupt）+ 会话级免审批（按工具名）
 - [ ] M3 剩余：Tauri 桌面壳 + sidecar 打包链路
+- [ ] M4 剩余：MCP http/sse 与 `.mcp.json` 沿用

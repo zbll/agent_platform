@@ -7,12 +7,13 @@ import type {
   ChatItem,
   PendingAction,
   ProviderConfig,
+  ResumeDecision,
   ServerEvent,
   SessionMeta,
   ToolEventPayload,
 } from "@agent-platform/shared";
 
-import { buildGraph, TOKEN_SINK_KEY, TOOL_SINK_KEY } from "../agent/graph";
+import { buildGraph, EXEMPT_TOOLS_KEY, TOKEN_SINK_KEY, TOOL_SINK_KEY } from "../agent/graph";
 import { createChatModel, hasProviderCredentials } from "../providers/factory";
 import { loadConfig, writeConfigFile, type AppConfig, type PersistedMcp, type PersistedMcpServer } from "../config";
 import { McpManager, type McpServerStatus } from "../mcp/manager";
@@ -92,6 +93,8 @@ export class AgentRuntime {
   private readonly db: Database;
   /** 运行中的会话 → 中止控制器（供 cancel 使用）。 */
   private readonly running = new Map<string, AbortController>();
+  /** 会话级免审批：sessionId → 已放行的工具名集合（进程内内存，重启即失效）。 */
+  private readonly exemptions = new Map<string, Set<string>>();
   /** MCP 客户端管理器（v1：stdio 拉平远端工具进注册表）。 */
   private readonly mcp = new McpManager();
   /** 当前生效的 MCP server 配置（持久化 / 设置页回填用）。 */
@@ -205,6 +208,8 @@ export class AgentRuntime {
           thread_id: sessionId,
           [TOKEN_SINK_KEY]: sink,
           [TOOL_SINK_KEY]: emitTool,
+          // 会话级免审批集合：审批节点据此直接放行已豁免的工具。
+          [EXEMPT_TOOLS_KEY]: this.exemptions.get(sessionId),
         },
         signal: controller.signal,
       });
@@ -270,22 +275,46 @@ export class AgentRuntime {
   }
 
   /**
-   * 恢复：把用户审批决策传回挂起的 approve 节点，图从卡住处继续跑。
-   * `decision.allows` 之外的调用一律视为拒绝（见 approvalNode）。
+   * 恢复：把用户的决策/回答传回挂起的节点，图从卡住处继续跑。
    *
-   * @returns 语义与 {invoke} 相同：`true` 本轮跑完，`false` 又挂到下一个审批点。
+   * - `tool_approval`：放行 `allows` 内的调用（其余视为拒绝）；若带 `always`，
+   *   把这些工具名加入**会话级免审批**集合，之后同会话内不再询问；
+   * - `ask_user`：把回答文本回填给挂起的 `ask` 节点。
+   *
+   * @returns 语义与 {invoke} 相同：`true` 本轮跑完，`false` 又挂到下一个挂起点。
    */
   async resume(
     sessionId: string,
-    decision: ApprovalDecision,
+    decision: ResumeDecision,
     emit: Emit,
   ): Promise<{ finished: boolean }> {
+    let resumeValue: ApprovalDecision | string;
+    if (decision.kind === "tool_approval") {
+      if (decision.always?.length) this.addExempt(sessionId, decision.always);
+      resumeValue = { allows: decision.allows, edited: decision.edited };
+    } else {
+      resumeValue = decision.answer;
+    }
     let interrupted = false;
-    for await (const _ of this.runGraph(sessionId, new Command({ resume: decision }), emit)) {
+    for await (const _ of this.runGraph(
+      sessionId,
+      new Command({ resume: resumeValue }) as never,
+      emit,
+    )) {
       interrupted = true;
     }
     if (!interrupted) emit({ kind: "done", sessionId });
     return { finished: !interrupted };
+  }
+
+  /** 把若干工具名加入会话级免审批集合（幂等）。 */
+  private addExempt(sessionId: string, tools: string[]): void {
+    let set = this.exemptions.get(sessionId);
+    if (!set) {
+      set = new Set();
+      this.exemptions.set(sessionId, set);
+    }
+    for (const t of tools) set.add(t);
   }
 
   /** 中止指定会话的当前运行（AbortController.abort；无副作用恢复幂等）。 */

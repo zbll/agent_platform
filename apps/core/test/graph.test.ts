@@ -32,7 +32,7 @@ describe("ReAct 图审批闭环（mock 模型）", () => {
       const events2: ServerEvent[] = [];
       const outcome2 = await rt.resume(
         session.id,
-        { allows: [callId] },
+        { kind: "tool_approval", allows: [callId] },
         (ev) => events2.push(ev),
       );
       expect(outcome2.finished).toBe(true); // 工具执行后 agent 完成本轮
@@ -64,7 +64,7 @@ describe("ReAct 图审批闭环（mock 模型）", () => {
       expect(action.kind).toBe("tool_approval");
 
       const events2: ServerEvent[] = [];
-      const outcome2 = await rt.resume(session.id, { allows: [] }, (ev) => events2.push(ev));
+      const outcome2 = await rt.resume(session.id, { kind: "tool_approval", allows: [] }, (ev) => events2.push(ev));
       expect(outcome2.finished).toBe(true);
       expect(await exists(join(wsDir, "note.md"))).toBe(false); // 未写入
 
@@ -112,7 +112,7 @@ describe("流式 token 事件", () => {
     expect(events.some((e) => e.kind === "token")).toBe(false);
 
     const events2: ServerEvent[] = [];
-    const resumed = await rt.resume(session.id, { allows: [] }, (ev) => events2.push(ev));
+    const resumed = await rt.resume(session.id, { kind: "tool_approval", allows: [] }, (ev) => events2.push(ev));
     expect(resumed.finished).toBe(true);
     // 第二轮：agent 看到拒绝结果后文字答复，流式输出 token
     expect(events2.some((e) => e.kind === "token")).toBe(true);
@@ -134,7 +134,7 @@ describe("工具事件（tool 通道）", () => {
       const callId = intr?.action.kind === "tool_approval" ? intr.action.calls[0]!.id : "";
 
       const events2: ServerEvent[] = [];
-      await rt.resume(session.id, { allows: [callId] }, (ev) => events2.push(ev));
+      await rt.resume(session.id, { kind: "tool_approval", allows: [callId] }, (ev) => events2.push(ev));
 
       const tools = events2.filter(
         (e): e is Extract<ServerEvent, { kind: "tool" }> => e.kind === "tool",
@@ -162,5 +162,71 @@ describe("会话消息读取", () => {
     await rt.invoke(session.id, "帮我记录一下", () => {});
     const { meta } = await rt.sessionState(session.id);
     expect(meta.title).toBe("帮我记录一下");
+  });
+});
+
+describe("AskUser 澄清闭环（mock 模型）", () => {
+  it("挂起为 ask_user → 回答 → 回答回填并完成", async () => {
+    const rt = new AgentRuntime({ ...loadConfig(), provider: "mock" }, { dbPath: ":memory:" });
+    const session = rt.createSession();
+
+    const events: ServerEvent[] = [];
+    const outcome = await rt.invoke(session.id, "帮我询问一下要做什么", (ev) => events.push(ev));
+    expect(outcome.finished).toBe(false); // 挂起等回答
+
+    const intr = events.find((e) => e.kind === "interrupt") as
+      | Extract<ServerEvent, { kind: "interrupt" }>
+      | undefined;
+    expect(intr?.action.kind).toBe("ask_user");
+    if (intr?.action.kind !== "ask_user") throw new Error("预期 ask_user");
+    expect(intr.action.question.length).toBeGreaterThan(0);
+
+    const events2: ServerEvent[] = [];
+    const outcome2 = await rt.resume(
+      session.id,
+      { kind: "ask_user", answer: "按周报格式" },
+      (ev) => events2.push(ev),
+    );
+    expect(outcome2.finished).toBe(true);
+    expect(events2.some((e) => e.kind === "done")).toBe(true);
+
+    // 回答以 ToolMessage 回填进对话流
+    const msgs = await rt.messages(session.id);
+    expect(msgs.some((m) => m.role === "tool" && m.content.includes("按周报格式"))).toBe(true);
+  });
+});
+
+describe("会话级免审批", () => {
+  it("标记免审批后，同会话再次调用同一工具不再挂起", async () => {
+    const wsDir = await mkdtemp(join(tmpdir(), "agent-platform-test-"));
+    try {
+      const rt = new AgentRuntime({ ...loadConfig(), provider: "mock" }, { dbPath: ":memory:" });
+      const session = rt.createSession(wsDir);
+
+      // 第一轮：挂起审批 → 批准并标记 write_memo 本会话免审批
+      const e1: ServerEvent[] = [];
+      const o1 = await rt.invoke(session.id, "帮我记录一下", (ev) => e1.push(ev));
+      expect(o1.finished).toBe(false);
+      const intr = e1.find((e) => e.kind === "interrupt") as
+        | Extract<ServerEvent, { kind: "interrupt" }>
+        | undefined;
+      const callId = intr?.action.kind === "tool_approval" ? intr.action.calls[0]!.id : "";
+      const o2 = await rt.resume(
+        session.id,
+        { kind: "tool_approval", allows: [callId], always: ["write_memo"] },
+        () => {},
+      );
+      expect(o2.finished).toBe(true);
+
+      // 第二轮：再次触发 write_memo，应不再挂起、直接执行完成
+      const e3: ServerEvent[] = [];
+      const o3 = await rt.invoke(session.id, "再帮我记录一下", (ev) => e3.push(ev));
+      expect(o3.finished).toBe(true);
+      expect(e3.some((e) => e.kind === "interrupt")).toBe(false);
+      // 免审批不等于不执行：工具仍应真正跑完
+      expect(e3.some((e) => e.kind === "tool" && e.payload.kind === "end" && e.payload.ok)).toBe(true);
+    } finally {
+      await rm(wsDir, { recursive: true, force: true });
+    }
   });
 });

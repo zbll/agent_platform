@@ -30,7 +30,11 @@ const zId = z.union([z.number(), z.string()]);
  * ```
  * @example 恢复一次审批：
  * ```json
- * { "id": 2, "method": "run.resume", "params": { "sessionId": "aaa", "action": "approve", "decision": { "allows": ["call_01"] } } }
+ * { "id": 2, "method": "run.resume", "params": { "sessionId": "aaa", "decision": { "kind": "tool_approval", "allows": ["call_01"] } } }
+ * ```
+ * @example 回答一次澄清：
+ * ```json
+ * { "id": 3, "method": "run.resume", "params": { "sessionId": "aaa", "decision": { "kind": "ask_user", "answer": "用周报格式" } } }
  * ```
  */
 export const zRequest = z.discriminatedUnion("method", [
@@ -64,11 +68,20 @@ export const zRequest = z.discriminatedUnion("method", [
     method: z.literal("run.resume"),
     params: z.object({
       sessionId: z.string(),
-      action: z.literal("approve"),
-      decision: z.object({
-        allows: z.array(z.string()),
-        edited: z.record(z.string(), z.record(z.string(), z.unknown())).optional(),
-      }),
+      // 判别式联合：工具审批用 allows/edited/always，澄清回答用 answer。
+      decision: z.discriminatedUnion("kind", [
+        z.object({
+          kind: z.literal("tool_approval"),
+          allows: z.array(z.string()),
+          edited: z.record(z.string(), z.record(z.string(), z.unknown())).optional(),
+          /** 本会话内免审批的工具名（批准后不再询问）。 */
+          always: z.array(z.string()).optional(),
+        }),
+        z.object({
+          kind: z.literal("ask_user"),
+          answer: z.string(),
+        }),
+      ]),
     }),
   }),
   z.object({

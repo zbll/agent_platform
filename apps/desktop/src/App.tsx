@@ -28,7 +28,8 @@ export default function App() {
         error={agent.error}
         onSend={(t) => void agent.send(t)}
         onCancel={() => void agent.cancelRun()}
-        onDecide={(allows) => void agent.decide(allows)}
+        onDecide={(allows, always) => void agent.decide(allows, always)}
+        onAnswer={(text) => void agent.answer(text)}
       />
       <SettingsDialog
         open={settingsOpen}
