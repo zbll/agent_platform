@@ -26,6 +26,7 @@ export default function App() {
         messages={agent.messages}
         liveText={agent.liveText}
         tools={agent.tools}
+        phase={agent.phase}
         pendingAction={agent.pendingAction}
         running={agent.running}
         error={agent.error}

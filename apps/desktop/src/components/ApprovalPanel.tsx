@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import type { PendingAction, RiskLevel } from "@agent-platform/shared";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { summarizeArgs, toolLabel } from "@/lib/toolDisplay";
 import {
   Dialog,
   DialogContent,
@@ -76,11 +77,22 @@ export function ApprovalPanel({ action, onDecide }: ApprovalPanelProps) {
               <span className="min-w-0 flex-1">
                 <span className="flex items-center gap-2">
                   <span className="font-mono text-sm font-medium">{c.name}</span>
+                  {toolLabel(c.name) !== c.name && (
+                    <span className="text-[11px] text-muted-foreground">{toolLabel(c.name)}</span>
+                  )}
                   <Badge variant={riskVariant(c.risk)}>{c.risk}</Badge>
                 </span>
-                <pre className="mt-1 overflow-x-auto rounded bg-muted p-1.5 text-[11px]">
-                  {JSON.stringify(c.args, null, 2)}
-                </pre>
+                <span className="mt-0.5 block truncate text-[11px] text-muted-foreground">
+                  {summarizeArgs(JSON.stringify(c.args))}
+                </span>
+                <details className="mt-1" onClick={(e) => e.stopPropagation()}>
+                  <summary className="w-fit cursor-pointer text-[11px] text-muted-foreground select-none hover:text-foreground">
+                    查看参数
+                  </summary>
+                  <pre className="mt-1 max-h-48 overflow-auto rounded bg-muted p-1.5 text-[11px]">
+                    {JSON.stringify(c.args, null, 2)}
+                  </pre>
+                </details>
                 <span className="mt-1 flex items-center gap-1.5 text-[11px] text-muted-foreground">
                   <input
                     type="checkbox"

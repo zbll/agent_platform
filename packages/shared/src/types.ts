@@ -132,6 +132,8 @@ export interface ChatItem {
   content: string;
   /** assistant 消息携带的工具调用；其他角色通常为空。 */
   toolCalls?: ToolCallDto[];
+  /** tool 消息对应的调用 id（前端据此把结果挂到对应工具卡片）。 */
+  toolCallId?: string;
   /** 状态卡片前端画展开/收起用的稳定标识（预留，骨架未赋值）。 */
   id?: string;
 }

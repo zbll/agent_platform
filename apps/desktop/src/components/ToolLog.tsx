@@ -1,24 +1,44 @@
-import { Wrench } from "lucide-react";
-import { cn } from "@/lib/utils";
 import type { ToolLogEntry } from "@/hooks/useAgent";
+import { summarizeArgs } from "@/lib/toolDisplay";
+import { ToolCard } from "./ToolCard";
 
-/** 工具生命周期日志条（tool 事件）：展开工具调用视图的骨架。 */
+interface LiveRow {
+  id: string;
+  name: string;
+  start?: ToolLogEntry;
+  end?: ToolLogEntry;
+}
+
+/**
+ * 运行中的工具日志：把同一 callId 的 start/end 合并成一行（运行中/完成/失败），
+ * 展开可看输入与输出摘要。历史记录中的工具卡片由会话时间线渲染。
+ */
 export function ToolLog({ entries }: { entries: ToolLogEntry[] }) {
   if (entries.length === 0) return null;
+
+  const rows = new Map<string, LiveRow>();
+  for (const e of entries) {
+    let row = rows.get(e.id);
+    if (!row) {
+      row = { id: e.id, name: e.name };
+      rows.set(e.id, row);
+    }
+    if (e.kind === "start") row.start = e;
+    else row.end = e;
+  }
+
   return (
-    <div className="space-y-1 px-1">
-      {entries.map((e) => (
-        <div key={e.id + e.kind} className="flex items-center gap-2 rounded-md border bg-card px-2.5 py-1.5 text-xs">
-          <Wrench className="size-3.5 shrink-0 text-muted-foreground" />
-          <span className="shrink-0 font-medium">{e.name}</span>
-          {e.kind === "start" ? (
-            <span className="min-w-0 truncate text-muted-foreground">{e.summary}</span>
-          ) : (
-            <span className={cn("shrink-0", e.ok ? "text-emerald-600" : "text-red-600")}>
-              {e.ok ? "完成" : "失败"}
-            </span>
-          )}
-        </div>
+    <div className="space-y-1">
+      {[...rows.values()].map((r) => (
+        <ToolCard
+          key={r.id}
+          name={r.name}
+          summary={summarizeArgs(r.start?.summary ?? "")}
+          status={r.end ? (r.end.ok ? "success" : "failed") : "running"}
+          input={r.start?.summary}
+          output={r.end?.summary}
+          live
+        />
       ))}
     </div>
   );

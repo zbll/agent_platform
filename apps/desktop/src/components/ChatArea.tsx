@@ -1,13 +1,17 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { KeyboardEvent } from "react";
 import type { PendingAction, ProviderProfile } from "@agent-platform/shared";
-import { Send, Square } from "lucide-react";
+import { Loader2, Send, Square } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
+import { Markdown } from "@/components/Markdown";
 import { MessageView } from "@/components/MessageView";
+import { ToolCard } from "@/components/ToolCard";
 import { ToolLog } from "@/components/ToolLog";
 import { ApprovalPanel } from "@/components/ApprovalPanel";
 import { AskPanel } from "@/components/AskPanel";
+import { buildTimeline } from "@/lib/timeline";
+import { statusFromResult, summarizeArgs } from "@/lib/toolDisplay";
 import type { UiMessage, ToolLogEntry } from "@/hooks/useAgent";
 
 interface ChatAreaProps {
@@ -15,6 +19,8 @@ interface ChatAreaProps {
   messages: UiMessage[];
   liveText: string;
   tools: ToolLogEntry[];
+  /** 当前图节点（运行中用于显示"思考中/执行工具"等阶段）。 */
+  phase: string | null;
   pendingAction: PendingAction | null;
   running: boolean;
   error: string | null;
@@ -40,13 +46,21 @@ interface ChatAreaProps {
 const inDesktopShell =
   typeof (globalThis as { __AGENT_WS_URL__?: unknown }).__AGENT_WS_URL__ === "string";
 
-/** 主聊天区：消息列表 + 流式打字 + 工具日志 + 输入框（右下角模型选择）+ 审批/澄清抽屉。 */
+const PHASE_TEXT: Record<string, string> = {
+  agent: "思考中…",
+  approve: "等待审批…",
+  ask: "等待回答…",
+  execute_tools: "执行工具…",
+};
+
+/** 主聊天区：消息（Markdown）+ 内联工具卡片 + 流式输出 + 输入框（右下角模型选择）。 */
 export function ChatArea(props: ChatAreaProps) {
   const {
     activeId,
     messages,
     liveText,
     tools,
+    phase,
     pendingAction,
     running,
     error,
@@ -67,12 +81,13 @@ export function ChatArea(props: ChatAreaProps) {
   const listRef = useRef<HTMLDivElement>(null);
 
   const activeProfileObj = profiles.find((p) => p.name === activeProfile);
+  const timeline = useMemo(() => buildTimeline(messages), [messages]);
 
   // 新内容/流式追加时滚动到底部
   useEffect(() => {
     const el = listRef.current;
     if (el) el.scrollTop = el.scrollHeight;
-  }, [messages, liveText, tools]);
+  }, [messages, liveText, tools, phase]);
 
   // 当前生效配置档变化时，从它的 Base URL 拉一次模型列表
   const provider = activeProfileObj?.provider;
@@ -134,19 +149,39 @@ export function ChatArea(props: ChatAreaProps) {
   return (
     <div className="flex min-w-0 flex-1 flex-col">
       <div ref={listRef} className="flex-1 space-y-3 overflow-y-auto px-4 py-4">
-        {messages.map((m) => (
-          <MessageView key={m.id} message={m} />
-        ))}
+        {timeline.map((item) =>
+          item.type === "message" ? (
+            <MessageView key={item.key} message={item.message} />
+          ) : (
+            <ToolCard
+              key={item.key}
+              name={item.call.name}
+              summary={summarizeArgs(item.call.argsText)}
+              status={item.result ? statusFromResult(item.call.name, item.result.content) : "pending"}
+              input={item.call.argsText}
+              output={item.result?.content}
+            />
+          ),
+        )}
+
+        {/* 本轮正在执行的工具（完成后由上面的历史时间线接管）。 */}
+        <ToolLog entries={tools} />
+
         {liveText && (
           <div className="flex justify-start">
-            <div className="max-w-[75%] whitespace-pre-wrap rounded-lg border bg-card px-3.5 py-2 text-sm">
-              {liveText}
+            <div className="min-w-0 max-w-[75%] rounded-lg border bg-card px-3.5 py-2">
+              <Markdown text={liveText} />
               <span className="ml-0.5 inline-block h-4 w-1.5 animate-pulse bg-foreground/70 align-middle" />
             </div>
           </div>
         )}
-        <ToolLog entries={tools} />
-        {running && <p className="text-center text-xs text-muted-foreground">运行中…</p>}
+
+        {running && !pendingAction && (
+          <p className="flex items-center justify-center gap-2 pt-1 text-xs text-muted-foreground">
+            <Loader2 className="size-3.5 animate-spin" />
+            {(phase && PHASE_TEXT[phase]) ?? "运行中…"}
+          </p>
+        )}
       </div>
 
       {error && (

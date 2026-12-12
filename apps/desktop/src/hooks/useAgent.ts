@@ -35,6 +35,8 @@ interface AgentState {
   activeId: string | null;
   messages: UiMessage[];
   liveText: string;
+  /** 当前图节点（agent/approve/ask/execute_tools），用于显示运行阶段。 */
+  phase: string | null;
   pendingAction: PendingAction | null;
   tools: ToolLogEntry[];
   running: boolean;
@@ -52,6 +54,8 @@ type Action =
   | { type: "messages"; messages: UiMessage[] }
   | { type: "user"; message: UiMessage }
   | { type: "token"; text: string }
+  | { type: "phase"; phase: string | null }
+  | { type: "flush" }
   | { type: "done" }
   | { type: "interrupt"; action: PendingAction }
   | { type: "clearpending" }
@@ -69,29 +73,44 @@ function reducer(s: AgentState, a: Action): AgentState {
     case "sessions":
       return { ...s, sessions: a.sessions };
     case "active":
-      return { ...s, activeId: a.activeId, messages: a.messages, tools: a.tools, liveText: "", error: null };
+      return { ...s, activeId: a.activeId, messages: a.messages, tools: a.tools, liveText: "", phase: null, error: null };
     case "messages":
       // 用服务端权威列表整体替换（含工具结果等图内注入的 tool 消息）。
-      return { ...s, messages: a.messages, liveText: "" };
+      return { ...s, messages: a.messages, liveText: "", tools: [], phase: null };
     case "user":
       return { ...s, messages: [...s.messages, a.message] };
     case "token":
-      return { ...s, liveText: s.liveText + a.text };
+      return { ...s, liveText: s.liveText + a.text, phase: "agent" };
+    case "phase":
+      return { ...s, phase: a.phase };
+    case "flush": {
+      // 工具开始/挂起前，把已流出的文本固化成一条 assistant 消息，
+      // 让工具卡片出现在这段文本之后，而不是永远堆在会话最底部。
+      const text = s.liveText;
+      if (!text) return s;
+      return {
+        ...s,
+        liveText: "",
+        messages: [...s.messages, { role: "assistant", content: text, id: uid(), ts: new Date().toISOString() }],
+      };
+    }
     case "done": {
       // 流式结束：缓冲区（此前 token 已逐段入队）固化成一个 assistant 消息。
-      // 没有产出文本（如仅工具调用步骤）则忽略。
+      // 没有产出文本（如仅工具调用步骤）则忽略。工具日志由 done 后的权威消息接管。
       const text = s.liveText;
       return text
         ? {
             ...s,
             running: false,
+            phase: null,
+            tools: [],
             liveText: "",
             messages: [...s.messages, { role: "assistant", content: text, id: uid(), ts: new Date().toISOString() }],
           }
-        : { ...s, running: false };
+        : { ...s, running: false, phase: null, tools: [] };
     }
     case "interrupt":
-      return { ...s, pendingAction: a.action, running: false };
+      return { ...s, pendingAction: a.action, running: false, phase: null };
     case "clearpending":
       return { ...s, pendingAction: null };
     case "tool":
@@ -99,7 +118,7 @@ function reducer(s: AgentState, a: Action): AgentState {
     case "running":
       return { ...s, running: a.running };
     case "error":
-      return { ...s, error: a.error };
+      return { ...s, error: a.error, phase: null };
     case "config":
       return { ...s, profiles: a.profiles, activeProfile: a.activeProfile, activeModel: a.activeModel };
   }
@@ -111,6 +130,7 @@ const initial: AgentState = {
   activeId: null,
   messages: [],
   liveText: "",
+  phase: null,
   pendingAction: null,
   tools: [],
   running: false,
@@ -156,7 +176,15 @@ export function useAgent() {
         case "token":
           dispatch({ type: "token", text: ev.text });
           break;
+        case "state":
+          dispatch({ type: "phase", phase: ev.node ?? null });
+          break;
         case "tool":
+          // 工具开始前把已流出的文本固化，让工具行出现在文本之后。
+          if (ev.payload.kind === "start") {
+            dispatch({ type: "flush" });
+            dispatch({ type: "phase", phase: "execute_tools" });
+          }
           dispatch({
             type: "tool",
             entry: {
@@ -169,6 +197,8 @@ export function useAgent() {
           });
           break;
         case "interrupt":
+          // 挂起前同样固化当前文本，避免审批/澄清时的回答与后续输出粘在一起。
+          dispatch({ type: "flush" });
           dispatch({ type: "interrupt", action: ev.action });
           break;
         case "done":
@@ -262,6 +292,7 @@ export function useAgent() {
       if (!client || !state.activeId) return;
       dispatch({ type: "user", message: { role: "user", content, id: uid(), ts: new Date().toISOString() } });
       dispatch({ type: "running", running: true });
+      dispatch({ type: "phase", phase: null });
       dispatch({ type: "error", error: null });
       try {
         await client.invoke(state.activeId, content);
@@ -283,6 +314,7 @@ export function useAgent() {
       if (!client || !state.activeId || !state.pendingAction) return;
       dispatch({ type: "clearpending" });
       dispatch({ type: "running", running: true });
+      dispatch({ type: "phase", phase: null });
       await client.resume(state.activeId, { kind: "tool_approval", allows, always });
     },
     [state.activeId, state.pendingAction],
@@ -295,6 +327,7 @@ export function useAgent() {
       if (!client || !state.activeId || !state.pendingAction) return;
       dispatch({ type: "clearpending" });
       dispatch({ type: "running", running: true });
+      dispatch({ type: "phase", phase: null });
       await client.resume(state.activeId, { kind: "ask_user", answer: text });
     },
     [state.activeId, state.pendingAction],
@@ -305,6 +338,7 @@ export function useAgent() {
     if (client && state.activeId) {
       await client.cancel(state.activeId);
       dispatch({ type: "running", running: false });
+      dispatch({ type: "phase", phase: null });
     }
   }, [state.activeId]);
 

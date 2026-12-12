@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { AIMessage, HumanMessage, type BaseMessage } from "@langchain/core/messages";
+import { AIMessage, HumanMessage, ToolMessage, type BaseMessage } from "@langchain/core/messages";
 import { Command } from "@langchain/langgraph";
 import type { BaseChatModel } from "@langchain/core/language_models/chat_models";
 import type {
@@ -68,6 +68,10 @@ export function serializeMessage(m: BaseMessage): ChatItem {
       name: c.name,
       argsText: JSON.stringify(c.args),
     }));
+  }
+  if (m instanceof ToolMessage) {
+    // 前端用 toolCallId 把工具结果与 assistant 消息里的 tool_calls 配对成一张卡片。
+    item.toolCallId = m.tool_call_id;
   }
   return item;
 }
