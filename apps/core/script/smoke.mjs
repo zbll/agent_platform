@@ -94,6 +94,17 @@ try {
   const msgs = await call("session.get", { sessionId: session.id });
   console.log("最终消息数:", msgs.length);
   console.log("最后一条:", msgs.at(-1)?.content);
+
+  // 协议同步：验证分支复制与上下文截断。
+  const fork = await call("session.fork", { sessionId: session.id, keep: msgs.length });
+  const forkedMsgs = await call("session.get", { sessionId: fork.id });
+  if (forkedMsgs.length !== msgs.length) throw new Error("session.fork 消息数不一致");
+  await call("session.truncate", { sessionId: fork.id, keep: 1 });
+  const truncated = await call("session.get", { sessionId: fork.id });
+  if (truncated.length !== 1) throw new Error("session.truncate 未按预期截断");
+  await call("session.delete", { sessionId: fork.id });
+  console.log("分支/截断验证: OK");
+
   console.log("SMOKE OK");
 } finally {
   ws.close();

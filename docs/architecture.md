@@ -272,6 +272,8 @@ graph TB
 | `session.list` / `session.get` | — / `{ sessionId }` | 列出会话元数据 / 取会话消息（`ChatItem[]`） |
 | `session.update` | `{ sessionId, title?, pinned? }` | 重命名 / 置顶 |
 | `session.delete` | `{ sessionId }` | 删除会话（含其 checkpoint） |
+| `session.fork` | `{ sessionId, keep }` | 从某条消息处复制前 `keep` 条消息到新会话，源会话保持不变 |
+| `session.truncate` | `{ sessionId, keep }` | 只保留前 `keep` 条消息，移除其后的上下文（回放/编辑用） |
 | `context.get` | `{ sessionId }` | 上下文占用估算（消息 / 工具定义 / 系统提示，cl100k 估算；窗口按模型名推断） |
 | `tools.list` | — | 已注册工具及参数 JSON Schema |
 | `run.invoke` | `{ sessionId, content }` | 发起一轮 agent 运行 |
@@ -289,12 +291,14 @@ graph TB
 |---|---|---|
 | `token` | `{ text }` | 流式打字 |
 | `state` | `{ node? }` | 节点完成信号；完整消息在 `done` 后经 `session.get` 同步 |
-| `tool` | `{ payload: { kind: "start" \| "end", callId, name, summary, ok? } }` | 工具卡片展开/收起 |
+| `tool` | `{ payload: { kind: "start" \| "end", callId, name, summary, ok? } }` | 工具卡片展开/收起；运行中在状态旁计时 |
 | `interrupt` | `PendingAction` | 审批抽屉 / 澄清气泡 |
 | `done` | — | 一轮结束（前端固化流式文本并拉取权威消息） |
 | `error` | `{ error }` | 错误条 |
 
 前端不直接调用 langgraph，只消费该协议；协议稳定后，换任何客户端/壳（比如加一个 CLI）都不用动核心。
+
+消息级操作（复制整轮输出、从此处新建分支、回放、编辑）由前端基于已同步的消息列表与 `session.fork` / `session.truncate` 实现：分支复制消息前缀到新会话，源会话不变；回放/编辑先截断到目标用户消息之前，再重新发起运行。
 
 ---
 
