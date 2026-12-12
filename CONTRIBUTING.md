@@ -1,5 +1,7 @@
 # 贡献指南
 
+简体中文 | [English](CONTRIBUTING.en.md)
+
 感谢你愿意参与 Agent Platform。这个项目是本地优先的桌面 agent，核心用 Bun + LangGraph，
 桌面壳用 Tauri 2。开始之前请先读 [README.md](README.md) 与 [docs/architecture.md](docs/architecture.md)。
 
