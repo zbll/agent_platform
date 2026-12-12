@@ -4,11 +4,13 @@ import { AskPanel } from "@/components/AskPanel";
 import { Composer } from "@/components/chat/Composer";
 import { ConversationView } from "@/components/chat/ConversationView";
 import { ModelPicker } from "@/components/chat/ModelPicker";
-import type { ToolLogEntry, UiMessage } from "@/hooks/useAgent";
+import type { LiveItem, ToolLogEntry, UiMessage } from "@/hooks/useAgent";
 
 interface ChatAreaProps {
   activeId: string | null;
   messages: UiMessage[];
+  /** 本轮已固化的文本/工具批次（按发生顺序交错）。 */
+  liveItems: LiveItem[];
   liveText: string;
   tools: ToolLogEntry[];
   /** 当前图节点（运行中用于显示"思考中/执行工具"等阶段）。 */
@@ -20,6 +22,12 @@ interface ChatAreaProps {
   onCancel: () => void;
   onDecide: (allows: string[], always: string[]) => void;
   onAnswer: (text: string) => void;
+  /** 从某条消息处新建分支（含该消息）。 */
+  onBranch: (indexInclusive: number) => void;
+  /** 回放该用户消息：移除其后的对话并重新生成。 */
+  onReplay: (messageIndex: number) => void;
+  /** 编辑该用户消息：移除其后的对话并用新文本重新生成。 */
+  onEdit: (messageIndex: number, content: string) => void;
   /** 配置档（用于取当前生效档的 Base URL 来拉模型）。 */
   profiles: ProviderProfile[];
   activeProfile: string | null;
@@ -52,6 +60,7 @@ export function ChatArea(props: ChatAreaProps) {
   const {
     activeId,
     messages,
+    liveItems,
     liveText,
     tools,
     phase,
@@ -62,6 +71,9 @@ export function ChatArea(props: ChatAreaProps) {
     onCancel,
     onDecide,
     onAnswer,
+    onBranch,
+    onReplay,
+    onEdit,
     profiles,
     activeProfile,
     activeModel,
@@ -92,11 +104,15 @@ export function ChatArea(props: ChatAreaProps) {
     <div className="flex min-w-0 flex-1 flex-col">
       <ConversationView
         messages={messages}
+        liveItems={liveItems}
         liveText={liveText}
         tools={tools}
         phase={phase}
         pendingAction={pendingAction}
         running={running}
+        onBranch={onBranch}
+        onReplay={onReplay}
+        onEdit={onEdit}
       />
 
       {error && (

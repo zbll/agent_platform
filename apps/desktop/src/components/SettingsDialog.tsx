@@ -102,7 +102,7 @@ export function SettingsDialog(props: SettingsDialogProps) {
             <DialogDescription>左侧选择类别，右侧配置。改动保存后即时生效。</DialogDescription>
           </DialogHeader>
 
-          <div className="flex min-h-[340px] gap-3">
+          <div className="flex min-h-[340px] min-w-0 gap-3">
             <nav className="w-32 shrink-0 space-y-1 border-r pr-2">
               {navItem("model", "模型", <Cpu className="size-3.5" />)}
               {navItem("mcp", "MCP 服务", <Plug className="size-3.5" />)}

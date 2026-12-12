@@ -74,6 +74,24 @@ export const zRequest = z.discriminatedUnion("method", [
   }),
   z.object({
     id: zId,
+    method: z.literal("session.fork"),
+    params: z.object({
+      sessionId: z.string(),
+      /** 保留前多少条消息（含第 keep 条之前的内容，即只复制到该位置）。 */
+      keep: z.number().int().nonnegative(),
+    }),
+  }),
+  z.object({
+    id: zId,
+    method: z.literal("session.truncate"),
+    params: z.object({
+      sessionId: z.string(),
+      /** 只保留前 keep 条消息，其余从上下文中移除。 */
+      keep: z.number().int().nonnegative(),
+    }),
+  }),
+  z.object({
+    id: zId,
     method: z.literal("tools.list"),
     params: z.object({}).optional(),
   }),

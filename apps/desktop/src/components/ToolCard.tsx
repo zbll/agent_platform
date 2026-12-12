@@ -19,6 +19,8 @@ interface ToolCardProps {
   output?: string;
   /** 运行中的事件只有截断摘要。 */
   live?: boolean;
+  /** 工具开始执行的毫秒时间戳；运行中时在状态旁显示计时。 */
+  startedAt?: number;
 }
 
 const STATUS_CLASS: Record<ToolStatus, string> = {
@@ -34,7 +36,7 @@ const STATUS_CLASS: Record<ToolStatus, string> = {
  * 单行工具卡片：调用与结果合并为一行，展开后分别查看输入/输出原文。
  * 失败时默认展开，直接暴露错误信息。
  */
-export function ToolCard({ name, summary, status, input, output, live }: ToolCardProps) {
+export function ToolCard({ name, summary, status, input, output, live, startedAt }: ToolCardProps) {
   const [open, setOpen] = useState(status === "failed");
 
   useEffect(() => {
@@ -55,7 +57,7 @@ export function ToolCard({ name, summary, status, input, output, live }: ToolCar
           <span className="shrink-0 font-mono text-[10px] text-muted-foreground/70">{name}</span>
         )}
         <span className="min-w-0 flex-1 truncate text-muted-foreground">{summary}</span>
-        <ToolStatusLabel status={status} />
+        <ToolStatusLabel status={status} startedAt={startedAt} />
         <ChevronRight className="size-3.5 shrink-0 text-muted-foreground transition-transform group-open:rotate-90" />
       </summary>
 
@@ -74,14 +76,33 @@ export function ToolCard({ name, summary, status, input, output, live }: ToolCar
 
 /**
  * 状态标签（工具卡片与工具组共用）。
+ * 运行中时在状态左侧显示已执行时长，完成或失败后自动移除。
  */
-export function ToolStatusLabel({ status }: { status: ToolStatus }) {
+export function ToolStatusLabel({ status, startedAt }: { status: ToolStatus; startedAt?: number }) {
+  const elapsed = useElapsed(status === "running" ? startedAt : undefined);
   return (
     <span className={cn("flex shrink-0 items-center gap-1", STATUS_CLASS[status])}>
+      {elapsed && <span className="tabular-nums text-muted-foreground">{elapsed}</span>}
       {status === "running" && <Loader2 className="size-3 animate-spin" />}
       {STATUS_TEXT[status]}
     </span>
   );
+}
+
+/** 运行中计时：每秒刷新；startedAt 为空（工具已完成）时不渲染。 */
+function useElapsed(startedAt?: number): string | null {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (startedAt === undefined) return;
+    setNow(Date.now());
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, [startedAt]);
+  if (startedAt === undefined) return null;
+  const total = Math.max(0, Math.floor((now - startedAt) / 1000));
+  const minutes = Math.floor(total / 60);
+  const seconds = total % 60;
+  return minutes > 0 ? `${minutes}m${String(seconds).padStart(2, "0")}s` : `${seconds}s`;
 }
 
 function ToolSection({ title, text, empty }: { title: string; text?: string; empty: string }) {

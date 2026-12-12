@@ -26,9 +26,21 @@ export interface ToolLogEntry {
   name: string;
   summary: string;
   ok?: boolean;
+  /** 工具开始执行的时间（毫秒时间戳），用于运行中计时。 */
+  ts?: number;
+  /** 所属工具批次；不同 agent/approve 轮次不合并展示。 */
+  batch?: number;
 }
 
 export type ConnectionState = "connecting" | "connected" | "disconnected";
+
+/**
+ * 本轮实时时间线的一项：固化的 assistant 文本，或一次工具批次。
+ * 保持发生顺序，避免"文本在前、所有工具日志在后"的错位。
+ */
+export type LiveItem =
+  | { kind: "message"; message: UiMessage }
+  | { kind: "toolBatch"; batch: number };
 
 /** 会话在侧栏上的活动状态：运行中 / 等待用户审批或回答。 */
 export type SessionActivity = "running" | "waiting";
@@ -42,12 +54,16 @@ export type SessionActivity = "running" | "waiting";
 interface SessionRunState {
   /** 尚未固化成消息的流式文本。 */
   liveText: string;
-  /** 本轮已固化、等 `done` 后被权威消息替换的 assistant 文本。 */
-  liveMessages: UiMessage[];
+  /** 已固化的实时内容，按发生顺序记录，供运行中渲染。 */
+  liveItems: LiveItem[];
   /** 当前图节点（agent/approve/ask/execute_tools）。 */
   phase: string | null;
   pendingAction: PendingAction | null;
   tools: ToolLogEntry[];
+  /** 当前工具批次编号；同一轮 agent 产出里的多个工具调用共用一批。 */
+  toolBatch: number;
+  /** 当前批次是否仍可继续追加（下一轮 agent/approve 后置 false，开始新批次）。 */
+  toolBatchOpen: boolean;
   running: boolean;
   error: string | null;
 }
@@ -71,7 +87,7 @@ interface AgentState {
   context: ContextStats | null;
 }
 
-type Action =
+export type AgentAction =
   | { type: "conn"; conn: ConnectionState }
   | { type: "sessions"; sessions: SessionMeta[] }
   | { type: "active"; activeId: string | null; messages: UiMessage[] }
@@ -85,6 +101,7 @@ type Action =
   | { type: "interrupt"; sessionId: string; action: PendingAction }
   | { type: "clearpending"; sessionId: string }
   | { type: "tool"; sessionId: string; entry: ToolLogEntry }
+  | { type: "toolBatchBreak"; sessionId: string }
   | { type: "running"; sessionId: string; running: boolean }
   | { type: "error"; sessionId?: string; error: string | null }
   | { type: "dropRun"; sessionId: string }
@@ -92,13 +109,20 @@ type Action =
 
 const uid = () => (crypto?.randomUUID?.() ?? Math.random().toString(36).slice(2));
 
+/** 把 core 返回的 ChatItem 补上前端用的稳定 id 与时间字段。 */
+function toUiMessages(items: ChatItem[]): UiMessage[] {
+  return items.map((m) => ({ ...m, id: uid(), ts: m.ts ?? "" }));
+}
+
 function emptyRun(): SessionRunState {
   return {
     liveText: "",
-    liveMessages: [],
+    liveItems: [],
     phase: null,
     pendingAction: null,
     tools: [],
+    toolBatch: 0,
+    toolBatchOpen: false,
     running: false,
     error: null,
   };
@@ -124,20 +148,37 @@ function dropRun(s: AgentState, sessionId: string): AgentState {
   return { ...s, runs };
 }
 
-/** 把流式文本固化成一条临时 assistant 消息，让工具卡片出现在文本之后。 */
+/** 把流式文本固化成一条临时 assistant 消息，保留它在实时时间线中的位置。 */
 function flushLiveText(run: SessionRunState): SessionRunState {
   if (!run.liveText) return run;
+  const message: UiMessage = {
+    role: "assistant",
+    content: run.liveText,
+    id: uid(),
+    ts: new Date().toISOString(),
+  };
   return {
     ...run,
     liveText: "",
-    liveMessages: [
-      ...run.liveMessages,
-      { role: "assistant", content: run.liveText, id: uid(), ts: new Date().toISOString() },
-    ],
+    liveItems: [...run.liveItems, { kind: "message", message }],
   };
 }
 
-function reducer(s: AgentState, a: Action): AgentState {
+/** 切回会话时，按仍未落盘的工具条目重建工具批次项（保持首次出现顺序）。 */
+function rebuildToolBatchItems(tools: ToolLogEntry[], completed: Set<string>): LiveItem[] {
+  const items: LiveItem[] = [];
+  const seen = new Set<number>();
+  for (const e of tools) {
+    if (completed.has(e.id)) continue;
+    const batch = e.batch ?? 0;
+    if (seen.has(batch)) continue;
+    seen.add(batch);
+    items.push({ kind: "toolBatch", batch });
+  }
+  return items;
+}
+
+export function agentReducer(s: AgentState, a: AgentAction): AgentState {
   switch (a.type) {
     case "conn":
       return { ...s, conn: a.conn };
@@ -168,7 +209,9 @@ function reducer(s: AgentState, a: Action): AgentState {
             [a.activeId]: {
               ...run,
               liveText: duplicated ? "" : run.liveText,
-              liveMessages: [],
+              // 已固化的文本与已完成的工具都在权威消息里；只保留还没落盘的工具批次，
+              // 并按批次顺序重建实时时间线，避免重复。
+              liveItems: rebuildToolBatchItems(run.tools, completed),
               tools: run.tools.filter((e) => !completed.has(e.id)),
             },
           };
@@ -183,8 +226,10 @@ function reducer(s: AgentState, a: Action): AgentState {
         next = withRun(next, s.activeId, (r) => ({
           ...r,
           liveText: "",
-          liveMessages: [],
+          liveItems: [],
           tools: [],
+          toolBatch: 0,
+          toolBatchOpen: false,
         }));
       }
       return next;
@@ -201,7 +246,12 @@ function reducer(s: AgentState, a: Action): AgentState {
         error: null,
       }));
     case "phase":
-      return withRun(s, a.sessionId, (r) => ({ ...r, phase: a.phase }));
+      return withRun(s, a.sessionId, (r) => {
+        // 工具批次已经开跑时，忽略迟到的 approve 状态事件（流式更新可能与
+        // 工具事件回调乱序），避免阶段标签误显示成"等待审批"。
+        if (a.phase === "approve" && r.toolBatchOpen) return r;
+        return { ...r, phase: a.phase };
+      });
     case "flush":
       return withRun(s, a.sessionId, flushLiveText);
     case "done": {
@@ -209,7 +259,7 @@ function reducer(s: AgentState, a: Action): AgentState {
       if (!a.active) return dropRun(s, a.sessionId);
       return withRun(s, a.sessionId, (r) => {
         const flushed = flushLiveText(r);
-        return { ...flushed, running: false, phase: null, pendingAction: null };
+        return { ...flushed, running: false, phase: null, pendingAction: null, toolBatchOpen: false };
       });
     }
     case "interrupt":
@@ -218,11 +268,34 @@ function reducer(s: AgentState, a: Action): AgentState {
         pendingAction: a.action,
         running: false,
         phase: null,
+        toolBatchOpen: false,
       }));
     case "clearpending":
       return withRun(s, a.sessionId, (r) => ({ ...r, pendingAction: null }));
     case "tool":
-      return withRun(s, a.sessionId, (r) => ({ ...r, tools: [...r.tools, a.entry] }));
+      return withRun(s, a.sessionId, (r) => {
+        if (a.entry.kind === "end") {
+          // end 归入当前批次；正常时序下其 start 刚在同一批里。
+          return { ...r, tools: [...r.tools, { ...a.entry, batch: r.toolBatch }] };
+        }
+        // 上一轮工具执行后，agent/approve 节点已把批次关闭；新的 start 另起一批，
+        // 并在实时时间线里记录它的位置（文本与工具交错展示）。
+        const batch = r.toolBatchOpen ? r.toolBatch : r.toolBatch + 1;
+        const fresh = !r.toolBatchOpen;
+        return {
+          ...r,
+          toolBatch: batch,
+          toolBatchOpen: true,
+          liveItems: fresh
+            ? [...r.liveItems, { kind: "toolBatch", batch }]
+            : r.liveItems,
+          tools: [...r.tools, { ...a.entry, batch }],
+        };
+      });
+    case "toolBatchBreak":
+      return withRun(s, a.sessionId, (r) =>
+        r.toolBatchOpen ? { ...r, toolBatchOpen: false } : r,
+      );
     case "running":
       return withRun(s, a.sessionId, (r) => ({ ...r, running: a.running }));
     case "error":
@@ -230,8 +303,8 @@ function reducer(s: AgentState, a: Action): AgentState {
       return withRun(s, a.sessionId, (r) => ({
         ...r,
         error: a.error,
-        running: false,
-        phase: null,
+        // 仅真正的错误才结束运行；error=null 是发送前清空旧错误，不能影响 running。
+        ...(a.error ? { running: false, phase: null } : {}),
       }));
     case "dropRun":
       return dropRun(s, a.sessionId);
@@ -246,7 +319,7 @@ function reducer(s: AgentState, a: Action): AgentState {
   }
 }
 
-const initial: AgentState = {
+export const initialAgentState: AgentState = {
   conn: "connecting",
   sessions: [],
   activeId: null,
@@ -272,7 +345,7 @@ const initial: AgentState = {
  * - token 流式追加、interrupt、tool 日志等事件副作用自动落到对应会话。
  */
 export function useAgent() {
-  const [state, dispatch] = useReducer(reducer, initial);
+  const [state, dispatch] = useReducer(agentReducer, initialAgentState);
   // client 组件级复用；StrictMode 双挂载时以 close/重连保证只有一条连接。
   const clientRef = useRef<AgentClient | null>(null);
   // activeId 走 ref：事件回调在首次 effect 里创建（空依赖），必须读最新值。
@@ -292,6 +365,11 @@ export function useAgent() {
           break;
         case "state":
           dispatch({ type: "phase", sessionId: ev.sessionId, phase: ev.node ?? null });
+          // agent / approve 节点完成意味着上一轮工具执行结束；下一个工具调用另起一批，
+          // 避免多轮 ReAct 里的工具调用在实时日志中合并成一组。
+          if (ev.node === "agent" || ev.node === "approve") {
+            dispatch({ type: "toolBatchBreak", sessionId: ev.sessionId });
+          }
           break;
         case "tool":
           // 工具开始前把已流出的文本固化，让工具行出现在文本之后。
@@ -308,6 +386,7 @@ export function useAgent() {
               name: ev.payload.name,
               summary: ev.payload.summary,
               ok: ev.payload.kind === "end" ? ev.payload.ok : undefined,
+              ts: ev.payload.kind === "start" ? Date.now() : undefined,
             },
           });
           break;
@@ -329,11 +408,7 @@ export function useAgent() {
                 if (cancelled || activeIdRef.current !== ev.sessionId) return;
                 dispatch({
                   type: "messages",
-                  messages: (msgs as ChatItem[]).map((m) => ({
-                    ...m,
-                    id: uid(),
-                    ts: m.ts ?? "",
-                  })),
+                  messages: toUiMessages(msgs as ChatItem[]),
                 });
                 dispatch({ type: "context", context: ctx });
               })
@@ -488,9 +563,19 @@ export function useAgent() {
     const client = clientRef.current;
     const id = state.activeId;
     if (client && id) {
-      await client.cancel(id);
+      // 先乐观切回可发送状态，停止按钮点击后立即有反馈；失败再恢复运行态。
       dispatch({ type: "running", sessionId: id, running: false });
       dispatch({ type: "phase", sessionId: id, phase: null });
+      try {
+        await client.cancel(id);
+      } catch (err) {
+        dispatch({ type: "running", sessionId: id, running: true });
+        dispatch({
+          type: "error",
+          sessionId: id,
+          error: err instanceof Error ? err.message : String(err),
+        });
+      }
     }
   }, [state.activeId]);
 
@@ -521,7 +606,7 @@ export function useAgent() {
         dispatch({
           type: "active",
           activeId: id,
-          messages: (messages as ChatItem[]).map((m) => ({ ...m, id: uid(), ts: m.ts ?? "" })),
+          messages: toUiMessages(messages as ChatItem[]),
         });
         dispatch({ type: "context", context: ctx });
       } catch (err) {
@@ -586,6 +671,82 @@ export function useAgent() {
       }
     },
     [state.activeId],
+  );
+
+  /** 从某条消息处派生新会话：新会话复制到该消息为止，源会话保持不变。 */
+  const branchAt = useCallback(
+    async (indexInclusive: number) => {
+      const client = clientRef.current;
+      const id = state.activeId;
+      if (!client || !id) return;
+      const run = state.runs[id];
+      if (run?.running || run?.pendingAction) {
+        dispatch({ type: "error", error: "当前会话仍在运行，结束后再新建分支" });
+        return;
+      }
+      try {
+        const meta = await client.forkSession(id, indexInclusive + 1);
+        const [messages, sessions, ctx] = await Promise.all([
+          client.getSession(meta.id),
+          client.listSessions(),
+          client.getContext(meta.id).catch(() => null),
+        ]);
+        // 切到新分支；源会话的 checkpoint 不做任何修改。
+        activeIdRef.current = meta.id;
+        dispatch({ type: "sessions", sessions });
+        dispatch({ type: "active", activeId: meta.id, messages: toUiMessages(messages as ChatItem[]) });
+        dispatch({ type: "context", context: ctx });
+      } catch (err) {
+        dispatch({ type: "error", error: err instanceof Error ? err.message : String(err) });
+      }
+    },
+    [state.activeId, state.runs],
+  );
+
+  /**
+   * 移除某条消息之后的全部上下文并重新发送它。
+   *
+   * `keep` 为该消息在历史里的下标（不含它本身）：先截断到它之前，
+   * 再把（可能被编辑过的）内容作为新一轮发送。
+   */
+  const rewindAndSend = useCallback(
+    async (keep: number, content: string) => {
+      const client = clientRef.current;
+      const id = state.activeId;
+      if (!client || !id || !content.trim()) return;
+      const run = state.runs[id];
+      if (run?.running || run?.pendingAction) {
+        dispatch({ type: "error", error: "当前会话仍在运行，结束后再回放" });
+        return;
+      }
+      try {
+        await client.truncateSession(id, keep);
+        // 先拉回落盘后的权威消息，再走正常发送流程（含乐观用户消息与运行态）。
+        const messages = await client.getSession(id);
+        dispatch({ type: "active", activeId: id, messages: toUiMessages(messages as ChatItem[]) });
+        await send(content);
+      } catch (err) {
+        dispatch({ type: "error", error: err instanceof Error ? err.message : String(err) });
+      }
+    },
+    [state.activeId, state.runs, send],
+  );
+
+  /** 回放：删除该用户消息之后的对话，并重新生成一次回答。 */
+  const replayAt = useCallback(
+    async (messageIndex: number) => {
+      const content = state.messages[messageIndex]?.content ?? "";
+      await rewindAndSend(messageIndex, content);
+    },
+    [state.messages, rewindAndSend],
+  );
+
+  /** 编辑：删除该用户消息之后的对话，用新文本重新生成。 */
+  const editAt = useCallback(
+    async (messageIndex: number, content: string) => {
+      await rewindAndSend(messageIndex, content);
+    },
+    [rewindAndSend],
   );
 
   /* ---------------- 配置（设置页用） ---------------- */
@@ -678,14 +839,10 @@ export function useAgent() {
 
   // 当前激活会话的运行态；展示字段全部从它派生，后台会话的状态不会串过来。
   const activeRun = state.activeId ? state.runs[state.activeId] : undefined;
-  const messages =
-    activeRun && activeRun.liveMessages.length > 0
-      ? [...state.messages, ...activeRun.liveMessages]
-      : state.messages;
 
   return {
     ...state,
-    messages,
+    liveItems: activeRun?.liveItems ?? [],
     liveText: activeRun?.liveText ?? "",
     phase: activeRun?.phase ?? null,
     pendingAction: activeRun?.pendingAction ?? null,
@@ -703,6 +860,9 @@ export function useAgent() {
     renameSession,
     pinSession,
     deleteSession,
+    branchAt,
+    replayAt,
+    editAt,
     getProviderConfig,
     checkProviderConfig,
     listModels,

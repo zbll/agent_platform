@@ -15,6 +15,8 @@ export interface ToolGroupCall {
   result?: UiMessage;
   /** 实时日志已有明确状态（如 end 事件的 ok）；缺省时按 result 推断。 */
   status?: ToolStatus;
+  /** 工具开始执行的毫秒时间戳（运行中计时用）。 */
+  startedAt?: number;
 }
 
 /**
@@ -26,6 +28,12 @@ export function ToolGroupCard({ calls, live }: { calls: ToolGroupCall[]; live?: 
     status ?? (result ? statusFromResult(call.name, result.content) : "pending");
   const statuses = calls.map(statusOf);
   const status = aggregateToolStatus(statuses);
+  // 组内仍有运行中的调用时，用最早开始的那个开始时间计时。
+  const runningStarts = calls
+    .filter((item) => statusOf(item) === "running")
+    .map((item) => item.startedAt)
+    .filter((t): t is number => t !== undefined);
+  const startedAt = runningStarts.length ? Math.min(...runningStarts) : undefined;
   const labels = [...new Set(calls.map(({ call }) => toolLabel(call.name)))];
   const summary = labels.slice(0, 3).join("、") + (labels.length > 3 ? " …" : "");
 
@@ -35,7 +43,7 @@ export function ToolGroupCard({ calls, live }: { calls: ToolGroupCall[]; live?: 
         <Wrench className="size-3.5 shrink-0 text-muted-foreground" />
         <span className="shrink-0 font-medium">调用 {calls.length} 个工具</span>
         <span className="min-w-0 flex-1 truncate text-muted-foreground">{summary}</span>
-        <ToolStatusLabel status={status} />
+        <ToolStatusLabel status={status} startedAt={startedAt} />
         <ChevronRight className="size-3.5 shrink-0 text-muted-foreground transition-transform group-open:rotate-90" />
       </summary>
       <div className="space-y-1 border-t p-1.5">
@@ -48,6 +56,7 @@ export function ToolGroupCard({ calls, live }: { calls: ToolGroupCall[]; live?: 
             input={item.call.argsText}
             output={item.result?.content}
             live={live}
+            startedAt={item.startedAt}
           />
         ))}
       </div>

@@ -158,6 +158,26 @@ async function handleMessage(
       break;
     }
 
+    case "session.fork": {
+      try {
+        const meta = await runtime.forkSession(req.params.sessionId, req.params.keep);
+        respond(ws, { id: req.id, ok: true, result: meta });
+      } catch (err) {
+        respond(ws, { id: req.id, ok: false, error: err instanceof Error ? err.message : String(err) });
+      }
+      break;
+    }
+
+    case "session.truncate": {
+      try {
+        await runtime.truncateSession(req.params.sessionId, req.params.keep);
+        respond(ws, { id: req.id, ok: true, result: null });
+      } catch (err) {
+        respond(ws, { id: req.id, ok: false, error: err instanceof Error ? err.message : String(err) });
+      }
+      break;
+    }
+
     case "tools.list":
       respond(ws, { id: req.id, ok: true, result: runtime.toolsInfo() });
       break;

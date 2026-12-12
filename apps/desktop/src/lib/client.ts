@@ -162,6 +162,27 @@ export class AgentClient {
   }
 
   /**
+   * 从当前会话的某条消息处派生一个新会话（源会话不变）。
+   *
+   * @param sessionId 源会话 id。
+   * @param keep 复制前多少条消息。
+   * @returns 新会话元数据（当前会话保持不变）。
+   */
+  forkSession(sessionId: string, keep: number): Promise<SessionMeta> {
+    return this.request("session.fork", { sessionId, keep }) as Promise<SessionMeta>;
+  }
+
+  /**
+   * 截断会话上下文：只保留前 `keep` 条消息。
+   *
+   * @param sessionId 会话 id。
+   * @param keep 保留的消息条数。
+   */
+  truncateSession(sessionId: string, keep: number): Promise<null> {
+    return this.request("session.truncate", { sessionId, keep }) as Promise<null>;
+  }
+
+  /**
    * 取会话消息回放。
    *
    * @param sessionId 会话 id。
