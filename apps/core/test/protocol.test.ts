@@ -35,6 +35,10 @@ describe("WS 协议校验", () => {
     expect(zRequest.safeParse({ id: 4, method: "config.check", params: {} }).success).toBe(true);
   });
 
+  it("mcp.list 通过", () => {
+    expect(zRequest.safeParse({ id: 8, method: "mcp.list", params: {} }).success).toBe(true);
+  });
+
   it("config.set 合法可含 key，缺 provider 被拒", () => {
     const ok = zRequest.safeParse({
       id: 5,

@@ -1,4 +1,4 @@
-import { loadConfig, readConfigFile } from "./config";
+import { DEFAULT_CONFIG_PATH, loadConfig, readConfigFile } from "./config";
 import { AgentRuntime } from "./server/runtime";
 import { startServer } from "./server/server";
 
@@ -19,9 +19,11 @@ import { startServer } from "./server/server";
  * ```
  */
 export function main() {
-  // 持久化配置（设置页写入的 config.toml）叠加在环境变量之上。
-  const cfg = loadConfig(process.env, readConfigFile());
-  const runtime = new AgentRuntime(cfg);
+  // 持久化配置（设置页写入的 config.toml）叠加在环境变量之上；mcp 段用于连接扩展工具。
+  const cfgPath = process.env.AGENT_CONFIG_PATH ?? DEFAULT_CONFIG_PATH;
+  const fileCfg = readConfigFile(cfgPath);
+  const cfg = loadConfig(process.env, fileCfg);
+  const runtime = new AgentRuntime(cfg, { mcp: fileCfg.mcp });
   const server = startServer(cfg, runtime);
 
   // 让外部（如 smoke 脚本）能优雅退出。

@@ -135,6 +135,11 @@ export class AgentClient {
     return this.request("config.check") as Promise<{ ok: boolean; message: string }>;
   }
 
+  /** 列出已配置的 MCP server 及其连接状态。 */
+  mcpList(): Promise<{ name: string; status: string; tools: number; error?: string }[]> {
+    return this.request("mcp.list") as Promise<{ name: string; status: string; tools: number; error?: string }[]>;
+  }
+
   /* ---------------- 内部实现 ---------------- */
 
   /** 发一条带 id 的请求，按 id 匹配响应。 */

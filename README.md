@@ -50,6 +50,20 @@ AGENT_API_KEY=sk-xxxx bun run core
 > 保存后写入 `~/.agent-platform/config.toml` 并即时生效（key 仅注入本次运行、不入盘；
 > 优先级始终是 环境变量 > 配置文件 > 默认值）。
 
+### 扩展工具（MCP，v1 stdio）
+
+在 `config.toml` 里声明要连接的 MCP server，core 启动时自动拉取其工具进注册表
+（命名 `服务名_工具名`，如 `echo_echo`；风险默认 medium 走审批）。示例（可用仓库自带的 echo server 验证）：
+
+```toml
+[mcp.servers.echo]
+type = "stdio"
+command = "bun"
+args = ["run", "--cwd", "apps/core", "script/mcp-echo.mjs"]
+```
+
+`mcp.list` 可查各 server 连接状态；`.mcp.json` 沿用与 UI 管理为后续版本。
+
 ### 冒烟脚本
 
 ```bash
@@ -69,6 +83,6 @@ bun script/deepseek-smoke.ts
 - [x] M2 真实 provider 接入（OpenAI 兼容已用 DeepSeek 验证；anthropic / ollama 已实现待验）
 - [x] M2 bun:sqlite 持久化 checkpointer + 会话索引（跨重启可恢复）
 - [x] M2 配置文件化（config.toml：provider/模型可经前端设置页保存并即时生效，key 不入盘）
-- [ ] M2 剩余：MCP 集成
+- [x] M2 MCP 集成 v1（stdio：`[mcp.servers]` 配置，远端工具拉平进注册表；UI 管理与 http/sse 后续）
 - [x] M3 前端 UI 骨架（会话 / 聊天流 / 工具卡片 / 审批抽屉 / 设置页）
 - [ ] M3 剩余：Tauri 桌面壳 + sidecar 打包链路

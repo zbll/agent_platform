@@ -75,6 +75,12 @@ export function getTool(name: string): RegisteredTool | undefined {
   return registry.get(name);
 }
 
+/** 反注册一个工具（MCP 服务断开时回收；静默忽略不存在的名字）。 */
+export function unregisterTool(name: string): void {
+  if (!registry.has(name)) return;
+  registry.delete(name);
+}
+
 /** 列出全部已注册工具（绑定给模型的 schema、冒烟脚本枚举均走这里）。 */
 export function listTools(): RegisteredTool[] {
   return [...registry.values()];

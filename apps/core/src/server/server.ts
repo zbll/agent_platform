@@ -137,6 +137,10 @@ async function handleMessage(
       respond(ws, { id: req.id, ok: true, result: null });
       break;
 
+    case "mcp.list":
+      respond(ws, { id: req.id, ok: true, result: runtime.mcpList() });
+      break;
+
     case "config.get":
       respond(ws, { id: req.id, ok: true, result: runtime.configInfo() });
       break;

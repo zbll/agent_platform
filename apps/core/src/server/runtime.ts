@@ -14,7 +14,8 @@ import type {
 
 import { buildGraph, TOKEN_SINK_KEY, TOOL_SINK_KEY } from "../agent/graph";
 import { createChatModel, hasProviderCredentials } from "../providers/factory";
-import { loadConfig, writeConfigFile, type AppConfig } from "../config";
+import { loadConfig, writeConfigFile, type AppConfig, type PersistedMcp } from "../config";
+import { McpManager, type McpServerStatus } from "../mcp/manager";
 import { listToolInfo } from "../tools/registry";
 import { BunSqliteCheckpointer } from "../store/checkpointer";
 import { openDatabase } from "../store/db";
@@ -37,6 +38,8 @@ export type Emit = (ev: ServerEvent) => void;
 export interface AgentRuntimeOptions {
   /** 覆盖 cfg.dbPath。测试传 ":memory:" 隔离。 */
   dbPath?: string;
+  /** MCP server 配置（`config.toml` 的 `[mcp]` 段），异步连接并注册远端工具。 */
+  mcp?: PersistedMcp;
 }
 
 /**
@@ -84,10 +87,13 @@ const DEFAULT_SESSION_TITLE = "新会话";
  */
 export class AgentRuntime {
   private readonly sessions: SessionStore;
-  private graph: ReturnType<typeof buildGraph>;
+  /** 由 rebuildGraph() 在构造函数及配置热切换时初始化。 */
+  private graph!: ReturnType<typeof buildGraph>;
   private readonly db: Database;
   /** 运行中的会话 → 中止控制器（供 cancel 使用）。 */
   private readonly running = new Map<string, AbortController>();
+  /** MCP 客户端管理器（v1：stdio 拉平远端工具进注册表）。 */
+  private readonly mcp = new McpManager();
 
   constructor(
     private cfg: AppConfig,
@@ -95,7 +101,22 @@ export class AgentRuntime {
   ) {
     this.db = openDatabase(opts?.dbPath ?? cfg.dbPath);
     this.sessions = new SessionStore(this.db);
-    const model = createChatModel(cfg);
+    this.rebuildGraph();
+    // MCP 工具注册后需要重建图才会绑定给模型；失败不影响服务启动。
+    const servers = opts?.mcp?.servers;
+    if (servers && Object.keys(servers).length > 0) {
+      void this.mcp
+        .connectAll(servers)
+        .then(() => {
+          if (this.mcp.registeredToolNames().length > 0) this.rebuildGraph();
+        })
+        .catch(() => undefined);
+    }
+  }
+
+  /** 用当前 cfg 重建模型与编译图（checkpointer 不变，会话保留）。 */
+  private rebuildGraph(): void {
+    const model = createChatModel(this.cfg);
     this.graph = buildGraph(model, new BunSqliteCheckpointer(this.db));
   }
 
@@ -321,9 +342,9 @@ export class AgentRuntime {
       baseUrl: input.baseUrl,
       apiKeyEnvName: keyEnv,
     };
-    const model = createChatModel(cfg); // 非法 provider 在此抛错，不会落盘
-    this.graph = buildGraph(model, new BunSqliteCheckpointer(this.db));
+    createChatModel(cfg); // 非法 provider 在此抛错，不会落盘
     this.cfg = cfg;
+    this.rebuildGraph();
     writeConfigFile(cfg, opts?.configPath);
     return this.configInfo();
   }
@@ -331,6 +352,11 @@ export class AgentRuntime {
   /** 已注册工具的对外元信息（`tools.list` 的数据源）。 */
   toolsInfo() {
     return listToolInfo();
+  }
+
+  /** MCP server 连接状态（`mcp.list` 的数据源）。 */
+  mcpList(): McpServerStatus[] {
+    return this.mcp.statuses();
   }
 }
 

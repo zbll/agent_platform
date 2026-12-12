@@ -14,18 +14,37 @@ describe("配置文件", () => {
         { provider: "openai-compatible", model: "deepseek-chat", baseUrl: "https://api.deepseek.com", apiKeyEnvName: "DS_KEY" },
         p,
       );
+      const m = readConfigFile(p).model;
+      expect(m?.provider).toBe("openai-compatible");
+      expect(m?.model).toBe("deepseek-chat");
+      expect(m?.base_url).toBe("https://api.deepseek.com");
+      expect(m?.api_key_env).toBe("DS_KEY");
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("解析 [mcp.servers] 段", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "ap-cfg-"));
+    const p = join(dir, "config.toml");
+    try {
+      const { writeFile } = await import("node:fs/promises");
+      await writeFile(
+        p,
+        '[model]\nprovider = "mock"\n\n[mcp.servers.echo]\ntype = "stdio"\ncommand = "bun"\nargs = ["run", "x.mjs"]\n',
+        "utf8",
+      );
       const m = readConfigFile(p);
-      expect(m.provider).toBe("openai-compatible");
-      expect(m.model).toBe("deepseek-chat");
-      expect(m.base_url).toBe("https://api.deepseek.com");
-      expect(m.api_key_env).toBe("DS_KEY");
+      expect(m.model?.provider).toBe("mock");
+      expect(m.mcp?.servers?.echo?.command).toBe("bun");
+      expect(m.mcp?.servers?.echo?.args).toEqual(["run", "x.mjs"]);
     } finally {
       await rm(dir, { recursive: true, force: true });
     }
   });
 
   it("文件覆盖默认值，env 仍最高优先", () => {
-    const file = { provider: "anthropic", model: "claude-x", api_key_env: "AK" };
+    const file = { model: { provider: "anthropic", model: "claude-x", api_key_env: "AK" } };
     const cfg = loadConfig({}, file);
     expect(cfg.provider).toBe("anthropic");
     expect(cfg.model).toBe("claude-x");
@@ -52,7 +71,7 @@ describe("applyProviderConfig 热切换", () => {
       expect(rt.cfgOf().model).toBe("new-model");
       const msgs = await rt.messages(s.id);
       expect(msgs.length).toBeGreaterThan(0);
-      expect(readConfigFile(path).model).toBe("new-model");
+      expect(readConfigFile(path).model?.model).toBe("new-model");
     } finally {
       await rm(dir, { recursive: true, force: true });
     }

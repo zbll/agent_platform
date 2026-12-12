@@ -48,6 +48,26 @@ export interface PersistedModel {
   api_key_env?: string;
 }
 
+/** 单个 MCP server 配置（`[mcp.servers.<name>]`，v1 仅 stdio）。 */
+export interface PersistedMcpServer {
+  type?: "stdio";
+  /** 启动命令（如 `bun`）。 */
+  command?: string;
+  args?: string[];
+  env?: Record<string, string>;
+}
+
+/** `[mcp]` 段：servers 是一个 name → 配置 的映射。 */
+export interface PersistedMcp {
+  servers?: Record<string, PersistedMcpServer>;
+}
+
+/** 配置文件顶层结构：`[model]` + `[mcp]` 两个段。 */
+export interface PersistedConfig {
+  model?: PersistedModel;
+  mcp?: PersistedMcp;
+}
+
 /** 默认数据库位置：`~/.agent-platform/agent.db`。 */
 export const DEFAULT_DB_PATH = "~/.agent-platform/agent.db";
 
@@ -60,10 +80,10 @@ function resolveHome(p: string): string {
 }
 
 /**
- * 读取配置文件里的 `[model]` 段。文件不存在返回空对象；
+ * 读取配置文件（`[model]` + `[mcp]` 段）。文件不存在返回空对象；
  * 存在但非法（TOML 语法错误）则抛错，避免静默忽略手误。
  */
-export function readConfigFile(path: string = DEFAULT_CONFIG_PATH): PersistedModel {
+export function readConfigFile(path: string = DEFAULT_CONFIG_PATH): PersistedConfig {
   const resolved = resolveHome(path);
   let raw: string;
   try {
@@ -73,8 +93,7 @@ export function readConfigFile(path: string = DEFAULT_CONFIG_PATH): PersistedMod
     throw new Error(`读取配置文件失败: ${resolved}: ${(err as Error).message}`);
   }
   try {
-    const data = parseToml(raw) as { model?: PersistedModel };
-    return data.model ?? {};
+    return parseToml(raw) as PersistedConfig;
   } catch (err) {
     throw new Error(`解析配置文件失败: ${resolved}: ${(err as Error).message}`);
   }
@@ -96,20 +115,20 @@ export function writeConfigFile(cfg: Pick<AppConfig, "provider" | "model" | "bas
 /**
  * 从环境变量装载配置（默认值见下），可选叠加持久化文件（文件字段覆盖默认值，环境变量仍最高）。
  * @param env 环境变量快照（默认 `process.env`，测试可传入自定义对象隔离）。
- * @param file 可选：`readConfigFile()` 的结果，合并优先级低于 env。
+ * @param file 可选：`readConfigFile()` 的结果（取 `model` 段），合并优先级低于 env。
  * @returns 规范化后的 {AppConfig}。
  * @throws 当 `AGENT_PORT` 不是 0–65535 的整数时抛错。
  */
-export function loadConfig(env: NodeJS.ProcessEnv = process.env, file?: PersistedModel): AppConfig {
+export function loadConfig(env: NodeJS.ProcessEnv = process.env, file?: PersistedConfig): AppConfig {
   const port = Number(env.AGENT_PORT ?? 8765);
   if (!Number.isInteger(port) || port < 0 || port > 65535) {
     throw new Error(`AGENT_PORT 非法: ${env.AGENT_PORT}`);
   }
   const cfg: AppConfig = {
-    provider: env.AGENT_MODEL_PROVIDER ?? file?.provider ?? "mock",
-    model: env.AGENT_MODEL_NAME ?? file?.model ?? "mock-default",
-    baseUrl: env.AGENT_BASE_URL ?? file?.base_url,
-    apiKeyEnvName: env.AGENT_API_KEY_ENV ?? file?.api_key_env ?? "AGENT_API_KEY",
+    provider: env.AGENT_MODEL_PROVIDER ?? file?.model?.provider ?? "mock",
+    model: env.AGENT_MODEL_NAME ?? file?.model?.model ?? "mock-default",
+    baseUrl: env.AGENT_BASE_URL ?? file?.model?.base_url,
+    apiKeyEnvName: env.AGENT_API_KEY_ENV ?? file?.model?.api_key_env ?? "AGENT_API_KEY",
     host: env.AGENT_HOST ?? "127.0.0.1",
     port,
     dbPath: env.AGENT_DB_PATH ?? DEFAULT_DB_PATH,

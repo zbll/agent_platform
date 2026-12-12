@@ -229,8 +229,10 @@ graph TB
 ## 7. MCP 集成
 
 - 客户端用 `@modelcontextprotocol/sdk`，按配置连接 MCP server（stdio / HTTP），把远端 tools 拉平成本地工具 + 权限策略映射。
+  - **已实现（v1）**：stdio 客户端（`apps/core/src/mcp/manager.ts`），`config.toml` 的 `[mcp.servers]` 配置，
+    启动时连接并注册工具（命名 `服务名_工具名`，风险默认 medium），`mcp.list` 查状态；HTTP/SSE、`.mcp.json` 沿用待做。
 - 配置位置：用户配置文件 + 项目级 `.mcp.json`（类 Claude Code 的习惯）。
-- v1 先支持 stdio / http(s)；SSE 视 SDK 现状再定。**待验证**：MCP SDK 在 bun 上的完整性（stdio 通道一般没问题）。
+- v1 先支持 stdio / http(s)；SSE 视 SDK 现状再定。**已验证**：MCP SDK 的 stdio 通道在 bun 上可用（本地 echo server 端到端通过）。
 
 ---
 

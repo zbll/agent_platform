@@ -78,6 +78,11 @@ export const zRequest = z.discriminatedUnion("method", [
   }),
   z.object({
     id: zId,
+    method: z.literal("mcp.list"),
+    params: z.object({}).optional(),
+  }),
+  z.object({
+    id: zId,
     method: z.literal("config.get"),
     params: z.object({}).optional(),
   }),
