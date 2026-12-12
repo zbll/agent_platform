@@ -239,3 +239,35 @@ export interface McpServerInfo {
   error?: string;
   config?: McpServerConfig;
 }
+
+/** 上下文占用的一个分类（消息 / 工具定义 / 系统提示）。 */
+export interface ContextCategory {
+  key: "messages" | "tools" | "system";
+  /** 展示名（如「对话消息」）。 */
+  label: string;
+  /** 估算 token 数。 */
+  tokens: number;
+  /** 占模型上下文窗口的百分比（0–100）。 */
+  percent: number;
+}
+
+/**
+ * 当前会话的上下文占用估算（`context.get`）。
+ *
+ * 以当前模型上下文窗口为分母，分类统计消息、工具定义与系统提示的 token；
+ * token 采用 cl100k_base 估算，非模型精确计量。
+ */
+export interface ContextStats {
+  sessionId: string;
+  /** 当前模型名（用于确定上下文窗口）。 */
+  model: string;
+  /** 估算使用的上下文窗口大小（token）。 */
+  contextWindow: number;
+  /** 各分类合计 token。 */
+  usedTokens: number;
+  /** 合计占用百分比（0–100）。 */
+  percent: number;
+  categories: ContextCategory[];
+  /** 统计时间（ISO 8601）。 */
+  updatedAt: string;
+}

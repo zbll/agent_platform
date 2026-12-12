@@ -1,4 +1,5 @@
 import type {
+  ContextStats,
   McpServerConfig,
   McpServerInfo,
   ProviderConfig,
@@ -140,6 +141,11 @@ export class AgentClient {
   /** 取会话消息回放（ChatItem[]）。 */
   getSession(sessionId: string): Promise<unknown> {
     return this.request("session.get", { sessionId });
+  }
+
+  /** 取当前会话的上下文占用估算。 */
+  getContext(sessionId: string): Promise<ContextStats> {
+    return this.request("context.get", { sessionId }) as Promise<ContextStats>;
   }
 
   /** 发起一轮运行，返回后可能挂起在审批点（result.interrupted === "pending"）。 */

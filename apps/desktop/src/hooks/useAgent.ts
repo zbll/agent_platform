@@ -2,6 +2,7 @@ import { useCallback, useEffect, useReducer, useRef } from "react";
 import type {
   ApprovalDecision,
   ChatItem,
+  ContextStats,
   McpServerConfig,
   McpServerInfo,
   PendingAction,
@@ -47,6 +48,8 @@ interface AgentState {
   activeModel: string | null;
   /** 配置档每次保存/切换后自增；聊天区据此重拉模型列表（Key 变了但档名/地址没变时也能刷新）。 */
   configRevision: number;
+  /** 当前会话的上下文占用估算（模型下拉框右侧展示）。 */
+  context: ContextStats | null;
 }
 
 type Action =
@@ -55,6 +58,7 @@ type Action =
   | { type: "active"; activeId: string | null; messages: UiMessage[]; tools: [] }
   | { type: "messages"; messages: UiMessage[] }
   | { type: "user"; message: UiMessage }
+  | { type: "context"; context: ContextStats | null }
   | { type: "token"; text: string }
   | { type: "phase"; phase: string | null }
   | { type: "flush" }
@@ -75,12 +79,23 @@ function reducer(s: AgentState, a: Action): AgentState {
     case "sessions":
       return { ...s, sessions: a.sessions };
     case "active":
-      return { ...s, activeId: a.activeId, messages: a.messages, tools: a.tools, liveText: "", phase: null, error: null };
+      return {
+        ...s,
+        activeId: a.activeId,
+        messages: a.messages,
+        tools: a.tools,
+        liveText: "",
+        phase: null,
+        context: null,
+        error: null,
+      };
     case "messages":
       // 用服务端权威列表整体替换（含工具结果等图内注入的 tool 消息）。
       return { ...s, messages: a.messages, liveText: "", tools: [], phase: null };
     case "user":
       return { ...s, messages: [...s.messages, a.message] };
+    case "context":
+      return { ...s, context: a.context };
     case "token":
       return { ...s, liveText: s.liveText + a.text, phase: "agent" };
     case "phase":
@@ -147,6 +162,7 @@ const initial: AgentState = {
   activeProfile: null,
   activeModel: null,
   configRevision: 0,
+  context: null,
 };
 
 /**
@@ -212,14 +228,16 @@ export function useAgent() {
           break;
         case "done":
           // liveText 固化在 reducer 内完成（保证 token 先于 done 入队），
-          // 之后从 core 拉取权威消息列表整体同步（把工具结果等 tool 消息补进来）。
+          // 之后从 core 拉取权威消息列表与上下文占用整体同步。
           dispatch({ type: "done" });
           {
             const active = activeIdRef.current;
             if (active) {
-              client
-                .getSession(active)
-                .then((msgs) => {
+              void Promise.all([
+                client.getSession(active),
+                client.getContext(active).catch(() => null),
+              ])
+                .then(([msgs, ctx]) => {
                   if (cancelled) return;
                   dispatch({
                     type: "messages",
@@ -229,6 +247,7 @@ export function useAgent() {
                       ts: new Date().toISOString(),
                     })),
                   });
+                  dispatch({ type: "context", context: ctx });
                 })
                 .catch(() => undefined);
             }
@@ -368,13 +387,17 @@ export function useAgent() {
       const client = clientRef.current;
       if (!client || id === state.activeId) return;
       try {
-        const messages = (await client.getSession(id)) as ChatItem[];
+        const [messages, ctx] = await Promise.all([
+          client.getSession(id),
+          client.getContext(id).catch(() => null),
+        ]);
         dispatch({
           type: "active",
           activeId: id,
-          messages: messages.map((m) => ({ ...m, id: uid(), ts: new Date().toISOString() })),
+          messages: (messages as ChatItem[]).map((m) => ({ ...m, id: uid(), ts: new Date().toISOString() })),
           tools: [],
         });
+        dispatch({ type: "context", context: ctx });
         dispatch({ type: "running", running: false });
       } catch (err) {
         dispatch({ type: "error", error: err instanceof Error ? err.message : String(err) });
@@ -382,6 +405,17 @@ export function useAgent() {
     },
     [state.activeId],
   );
+
+  /** 重新拉取当前会话的上下文占用（打开占用面板 / 配置变化时用）。 */
+  const refreshContext = useCallback(async () => {
+    const client = clientRef.current;
+    if (!client || !state.activeId) return;
+    try {
+      dispatch({ type: "context", context: await client.getContext(state.activeId) });
+    } catch {
+      // 上下文统计失败不影响聊天
+    }
+  }, [state.activeId]);
 
   /** 重命名会话（标题去空白后非空才生效）。 */
   const renameSession = useCallback(async (id: string, title: string) => {
@@ -512,6 +546,7 @@ export function useAgent() {
     cancelRun,
     createSession,
     switchSession,
+    refreshContext,
     renameSession,
     pinSession,
     deleteSession,

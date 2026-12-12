@@ -18,7 +18,8 @@ bunx tsc --noEmit -p apps/desktop/tsconfig.json # 前端类型检查
 AGENT_DB_PATH=:memory: bun run core           # 启动 WS 服务（默认 mock provider）
 bun run desktop           # 启动前端 dev server（apps/desktop，默认 5173）
 bun run shell             # 启动 Tauri 桌面壳（需 Rust + MSVC Build Tools）
-bun run shell:build       # 打包当前平台桌面安装包
+bun run shell:portable    # 打包便携版 exe（自动编译 sidecar 并放到 exe 同目录）
+bun run shell:build       # 打包当前平台桌面安装包（需 GitHub 下载 WiX/NSIS）
 bun run sidecar           # 编译 core 为单文件 sidecar（apps/core/dist/agent-core）
 bun --cwd apps/core script/smoke.mjs             # mock 审批闭环冒烟
 ```
@@ -35,11 +36,11 @@ provider 默认由环境变量配置：`AGENT_MODEL_PROVIDER`（mock/openai-comp
 - **状态**（`apps/core/src/agent/state.ts`）：`messages` / `pendingCalls` / `approved` / `meta` / `context`。挂起中的审批**不在 state 里**（interrupt 挂起时节点尚未 return，写不进 checkpoint），一律通过事件传达。
 - **运行时**（`apps/core/src/server/runtime.ts`）：会话生命周期 + 图运行，产出事件流，不依赖传输层。
 - **服务**（`apps/core/src/server/server.ts`）：Bun WebSocket，JSON-RPC 协议（`packages/shared/src/protocol.ts`，zod 校验）；设置 `AGENT_WS_TOKEN` 时握手校验 token（`?token=` / `x-agent-token`，常量时间比较），`/healthz` 保持公开：
-  - 客户端 → 服务端：`session.create/list/get/update/delete`、`tools.list`、`run.invoke`、`run.resume`、`run.cancel`、`config.get`、`config.check`、`config.saveProfiles`、`config.activate`、`models.list`、`mcp.list`、`mcp.set`
+  - 客户端 → 服务端：`session.create/list/get/update/delete`、`context.get`、`tools.list`、`run.invoke`、`run.resume`、`run.cancel`、`config.get`、`config.check`、`config.saveProfiles`、`config.activate`、`models.list`、`mcp.list`、`mcp.set`
   - 服务端 → 客户端事件：`token` / `state` / `tool` / `interrupt` / `done` / `error`
 - **工具**（`apps/core/src/tools/registry.ts`）：注册表 + 风险等级。**内置工具副作用注册**需显式 `import "../tools/registerBuiltins"`（在 graph.ts 顶部；测试里也要 import，否则 listTools 为空）。已内置：`web_fetch`、`write_memo`、`file_list`、`file_read`、`doc_read`（pdf/docx/xlsx/pptx 本地解析）、`ask_user`（澄清，`ask` 节点接管，`run` 不会被调用）；MCP 远端工具经 `mcp/manager.ts`（stdio，`[mcp.servers]` 配置，设置页可增删改、保存即重连）拉平注册，命名 `服务名_工具名`。沙箱（`tools/sandbox.ts`）：工作区路径白名单、SSRF 地址黑名单。
 - **持久化**：`apps/core/src/store/checkpointer.ts`（bun:sqlite 自实现 langgraph checkpointer）+ `sessions.ts`（会话索引）/ `db.ts`（打开数据库，支持 `:memory:`）。
-- **前端**（`apps/desktop/src`）：设置页左右分栏（模型 / MCP），模型面板管理多套 provider 配置档并「设为生效」；模型名不在设置里，改在聊天输入框右下角从当前档 Base URL 拉取选择；设置相关组件拆在 `components/settings/`。mock 仅后端离线测试用，设置页不再提供。聊天区 assistant 消息按 Markdown 渲染；工具调用与结果按 `toolCallId` 合并成内联的单行卡片，展开看输入/输出原文（失败自动展开）；运行中由 `phase` 显示"思考中/执行工具/等待审批"。
+- **前端**（`apps/desktop/src`）：设置页左右分栏（模型 / MCP），模型面板管理多套 provider 配置档并「设为生效」；模型名不在设置里，改在聊天输入框右下角从当前档 Base URL 拉取选择；设置相关组件拆在 `components/settings/`。mock 仅后端离线测试用，设置页不再提供。聊天区 assistant 消息按 Markdown 渲染；工具调用与结果按 `toolCallId` 合并成内联的单行卡片，展开看输入/输出原文（失败自动展开）；运行中由 `phase` 显示"思考中/执行工具/等待审批"；模型下拉框右侧的上下文占用由 `context.get` 估算（消息/工具/系统提示分类）。
 - **桌面壳**（`apps/desktop/src-tauri`）：Tauri 2 薄壳，`lib.rs` 生成 token、以 `AGENT_PORT=0` 拉起 sidecar、解析其实际 WS 地址后注入 WebView（`__AGENT_WS_URL__` / `__AGENT_WS_TOKEN__`），退出时回收子进程；构建脚本见 `apps/desktop/script/prepare-sidecar.mjs` 与 `package.json` 的 `dev:shell` / `build:shell`。
 
 ## 关键技术约束（踩过的坑，务必备照执行）

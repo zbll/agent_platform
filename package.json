@@ -8,6 +8,7 @@
     "desktop": "bun run --cwd apps/desktop dev",
     "sidecar": "bun run --cwd apps/core build:sidecar",
     "shell": "bun run --cwd apps/desktop dev:shell",
+    "shell:portable": "bun run --cwd apps/desktop build:portable",
     "shell:build": "bun run --cwd apps/desktop build:shell",
     "test": "bun test"
   },

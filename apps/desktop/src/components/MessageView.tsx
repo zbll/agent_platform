@@ -23,14 +23,16 @@ export function MessageView({ message }: { message: UiMessage }) {
 
   return (
     <div className={cn("flex", isUser ? "justify-end" : "justify-start")}>
-      <div
-        className={cn(
-          "min-w-0 max-w-[75%] rounded-lg px-3.5 py-2 text-sm",
-          isUser ? "whitespace-pre-wrap break-words bg-primary text-primary-foreground" : "border bg-card",
-        )}
-      >
-        {isUser ? content : <Markdown text={message.content} />}
-      </div>
+      {isUser ? (
+        <div className="max-w-[75%] whitespace-pre-wrap break-words rounded-lg bg-primary px-3.5 py-2 text-sm text-primary-foreground">
+          {content}
+        </div>
+      ) : (
+        // agent 输出直接铺在消息流里，不用卡片包裹。
+        <div className="min-w-0 max-w-[85%] text-sm">
+          <Markdown text={message.content} />
+        </div>
+      )}
     </div>
   );
 }

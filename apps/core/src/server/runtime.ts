@@ -5,6 +5,7 @@ import type { BaseChatModel } from "@langchain/core/language_models/chat_models"
 import type {
   ApprovalDecision,
   ChatItem,
+  ContextStats,
   PendingAction,
   ProviderConfig,
   ProviderProfile,
@@ -15,6 +16,7 @@ import type {
 } from "@agent-platform/shared";
 
 import { buildGraph, EXEMPT_TOOLS_KEY, TOKEN_SINK_KEY, TOOL_SINK_KEY } from "../agent/graph";
+import { computeContextStats } from "../context";
 import { createChatModel, hasProviderCredentials } from "../providers/factory";
 import { listAvailableModels } from "../providers/models";
 import { loadConfig, writeConfigFile, type AppConfig, type PersistedMcp, type PersistedMcpServer, type StoredProfile } from "../config";
@@ -237,6 +239,26 @@ export class AgentRuntime {
     const gs = await this.graph.getState({ configurable: { thread_id: sessionId } });
     // 空会话没有任何 checkpoint，values.messages 通道未初始化，须默认成空数组。
     return ((gs.values.messages ?? []) as BaseMessage[]).map(serializeMessage);
+  }
+
+  /**
+   * 当前会话的上下文占用估算（`context.get` 的数据源）。
+   * 统计消息、绑定给模型的工具定义与系统提示（当前为空）的 token 占比。
+   */
+  async contextStats(sessionId: string): Promise<ContextStats> {
+    this.mustGet(sessionId);
+    const gs = await this.graph.getState({ configurable: { thread_id: sessionId } });
+    const messages = (gs.values.messages ?? []) as BaseMessage[];
+    return computeContextStats({
+      sessionId,
+      model: this.cfg.model,
+      messages: messages.map(messageText),
+      tools: listToolInfo().map((t) => ({
+        name: t.name,
+        description: t.description,
+        parameters: t.parameters,
+      })),
+    });
   }
 
   /* ---------------- 运行 ---------------- */
@@ -517,6 +539,18 @@ export class AgentRuntime {
 
 function isAbortError(err: unknown): boolean {
   return err instanceof Error && err.name === "AbortError";
+}
+
+/** 把一条消息压成用于 token 估算的文本（角色 + 内容 + 工具调用/结果 id）。 */
+function messageText(m: BaseMessage): string {
+  const role = m instanceof HumanMessage ? "user" : m instanceof AIMessage ? "assistant" : "tool";
+  const content = typeof m.content === "string" ? m.content : JSON.stringify(m.content);
+  const calls =
+    m instanceof AIMessage && m.tool_calls?.length
+      ? ` tool_calls=${JSON.stringify(m.tool_calls)}`
+      : "";
+  const toolId = m instanceof ToolMessage ? ` tool_call_id=${m.tool_call_id}` : "";
+  return `${role}: ${content}${calls}${toolId}`;
 }
 
 /** 用当前 cfg 兜一个名为 `default` 的配置档（无持久化配置档时）。 */

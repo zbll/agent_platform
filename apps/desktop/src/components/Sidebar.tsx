@@ -1,17 +1,24 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import {
+  Check,
   ChevronDown,
   ChevronRight,
+  FolderOpen,
   MessageSquare,
+  Monitor,
+  Moon,
   MoreHorizontal,
   Pencil,
   Pin,
   PinOff,
   Plus,
   Settings,
+  Sun,
   Trash2,
 } from "lucide-react";
+import { open as openDialog } from "@tauri-apps/plugin-dialog";
+import type { ThemePreference } from "@/hooks/useTheme";
 import type { SessionMeta } from "@agent-platform/shared";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -37,6 +44,8 @@ interface SidebarProps {
   sessions: SessionMeta[];
   activeId: string | null;
   conn: ConnectionState;
+  theme: ThemePreference;
+  onThemeChange: (theme: ThemePreference) => void;
   onNew: (workspace?: string) => void;
   onSwitch: (id: string) => void;
   onRename: (id: string, title: string) => void;
@@ -54,6 +63,9 @@ function fmtTime(iso: string): string {
 /** 置顶分组在折叠状态表里的键（工作区分组用工作区路径、空串用默认键）。 */
 const PINNED_KEY = "__pinned__";
 const DEFAULT_WS_KEY = "";
+
+/** 只有桌面壳内才有原生目录选择器；浏览器 dev 仍可手填。 */
+const inTauri = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 
 function groupByWorkspace(sessions: SessionMeta[]): Array<{ key: string; label: string; items: SessionMeta[] }> {
   const map = new Map<string, SessionMeta[]>();
@@ -75,6 +87,8 @@ export function Sidebar({
   sessions,
   activeId,
   conn,
+  theme,
+  onThemeChange,
   onNew,
   onSwitch,
   onRename,
@@ -85,6 +99,7 @@ export function Sidebar({
   const [open, setOpen] = useState(false);
   const [workspace, setWorkspace] = useState("");
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
+  const [pickError, setPickError] = useState<string | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editTitle, setEditTitle] = useState("");
   const [deleteTarget, setDeleteTarget] = useState<SessionMeta | null>(null);
@@ -110,6 +125,18 @@ export function Sidebar({
     onNew(workspace.trim() || undefined);
     setWorkspace("");
     setOpen(false);
+  };
+
+  /** 调系统目录选择器（Tauri 环境）；返回的绝对路径写回输入框。 */
+  const pickWorkspace = async () => {
+    setPickError(null);
+    try {
+      const chosen = await openDialog({ directory: true, multiple: false, title: "选择工作区目录" });
+      if (typeof chosen === "string" && chosen) setWorkspace(chosen);
+    } catch (err) {
+      // 浏览器 dev 无原生选择器；桌面壳里失败时把原因显示出来，便于排查权限/IPC 问题。
+      setPickError(err instanceof Error ? err.message : String(err));
+    }
   };
 
   const startRename = (s: SessionMeta) => {
@@ -259,6 +286,36 @@ export function Sidebar({
         <span className="min-w-0 flex-1 truncate">
           {conn === "connected" ? "core 已连接" : conn === "connecting" ? "连接中…" : "连接断开，重试中…"}
         </span>
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button variant="ghost" size="icon" className="size-6" aria-label="切换主题" title="主题">
+              {theme === "dark" ? (
+                <Moon className="size-3.5" />
+              ) : theme === "light" ? (
+                <Sun className="size-3.5" />
+              ) : (
+                <Monitor className="size-3.5" />
+              )}
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end" className="w-32">
+            <DropdownMenuItem onSelect={() => onThemeChange("system")}>
+              <Monitor />
+              跟随系统
+              {theme === "system" && <Check className="ml-auto size-3.5" />}
+            </DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => onThemeChange("light")}>
+              <Sun />
+              浅色
+              {theme === "light" && <Check className="ml-auto size-3.5" />}
+            </DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => onThemeChange("dark")}>
+              <Moon />
+              深色
+              {theme === "dark" && <Check className="ml-auto size-3.5" />}
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
         <Button
           variant="ghost"
           size="icon"
@@ -270,21 +327,39 @@ export function Sidebar({
         </Button>
       </div>
 
-      <Dialog open={open}>
+      <Dialog
+        open={open}
+        onOpenChange={(o) => {
+          setOpen(o);
+          if (!o) setWorkspace("");
+        }}
+      >
         <DialogContent>
           <DialogHeader>
             <DialogTitle>新建会话</DialogTitle>
             <DialogDescription>工作区目录决定工具沙箱边界（写入仅限其内）；留空则用 core 进程的当前目录。</DialogDescription>
           </DialogHeader>
-          <Input
-            autoFocus
-            value={workspace}
-            onChange={(e) => setWorkspace(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter") confirmNew();
-            }}
-            placeholder="工作区目录（可选）"
-          />
+          <div className="flex items-center gap-2">
+            <Input
+              autoFocus
+              value={workspace}
+              onChange={(e) => setWorkspace(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") confirmNew();
+              }}
+              placeholder="工作区目录（可选）"
+              className="min-w-0 flex-1"
+            />
+            {inTauri && (
+              <Button variant="outline" onClick={() => void pickWorkspace()}>
+                <FolderOpen />
+                选择…
+              </Button>
+            )}
+          </div>
+          {pickError && (
+            <p className="text-xs text-destructive">无法打开目录选择器：{pickError}</p>
+          )}
           <DialogFooter>
             <Button variant="outline" onClick={() => setOpen(false)}>
               取消

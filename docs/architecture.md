@@ -272,6 +272,7 @@ graph TB
 | `session.list` / `session.get` | — / `{ sessionId }` | 列出会话元数据 / 取会话消息（`ChatItem[]`） |
 | `session.update` | `{ sessionId, title?, pinned? }` | 重命名 / 置顶 |
 | `session.delete` | `{ sessionId }` | 删除会话（含其 checkpoint） |
+| `context.get` | `{ sessionId }` | 上下文占用估算（消息 / 工具定义 / 系统提示，cl100k 估算；窗口按模型名推断） |
 | `tools.list` | — | 已注册工具及参数 JSON Schema |
 | `run.invoke` | `{ sessionId, content }` | 发起一轮 agent 运行 |
 | `run.resume` | `{ sessionId, decision }`，`decision.kind` 为 `tool_approval`（`allows`/`always`）或 `ask_user`（`answer`） | 恢复 interrupt（审批/澄清） |

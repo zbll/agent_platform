@@ -15,6 +15,7 @@ struct Sidecar(Mutex<Option<CommandChild>>);
 /// 4. 转发 sidecar stdout/stderr，退出时杀掉子进程。
 pub fn run() {
     tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_shell::init())
         .setup(|app| {
             let token = uuid::Uuid::new_v4().to_string();
@@ -79,6 +80,7 @@ pub fn run() {
                 .title("Agent Platform")
                 .inner_size(1200.0, 800.0)
                 .min_inner_size(800.0, 600.0)
+                .decorations(false)
                 .initialization_script(&init)
                 .build()?;
             Ok(())

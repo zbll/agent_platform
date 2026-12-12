@@ -90,8 +90,9 @@ bun script/deepseek-smoke.ts
 需要 Rust（stable-msvc）与 Visual Studio Build Tools 的 C++ 工作负载；WebView2 Win11 自带。
 
 ```bash
-bun run shell        # tauri dev：先编译 sidecar，再起 Vite 与 Tauri 窗口
-bun run shell:build  # tauri build：产出当前平台安装包
+bun run shell           # tauri dev：先编译 sidecar，再起 Vite 与 Tauri 窗口
+bun run shell:portable  # 便携版：编译 release exe 并把 sidecar 放到同目录
+bun run shell:build     # 安装包（需能访问 GitHub 下载 WiX/NSIS）
 ```
 
 壳侧流程（`apps/desktop/src-tauri/src/lib.rs`）：生成随机 token → 以 sidecar 拉起

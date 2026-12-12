@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { KeyboardEvent } from "react";
-import type { PendingAction, ProviderProfile } from "@agent-platform/shared";
+import type { ContextStats, PendingAction, ProviderProfile } from "@agent-platform/shared";
 import { Loader2, Send, Square } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { Markdown } from "@/components/Markdown";
 import { MessageView } from "@/components/MessageView";
+import { ContextMeter } from "@/components/ContextMeter";
 import { ToolCard } from "@/components/ToolCard";
 import { ToolLog } from "@/components/ToolLog";
 import { ApprovalPanel } from "@/components/ApprovalPanel";
@@ -34,6 +35,10 @@ interface ChatAreaProps {
   activeModel: string | null;
   /** 配置档保存/切换次数；变化时重拉模型列表（Key 改了但档名/地址不变也能刷新）。 */
   configRevision: number;
+  /** 当前会话的上下文占用估算。 */
+  context: ContextStats | null;
+  /** 重新拉取上下文占用（打开面板或配置变化时）。 */
+  onRefreshContext: () => void;
   /** 选中模型后写回当前生效档。 */
   onSelectModel: (model: string) => void;
   /** 从 Base URL 拉取模型列表（用当前生效档已保存的 key）。 */
@@ -75,6 +80,8 @@ export function ChatArea(props: ChatAreaProps) {
     activeProfile,
     activeModel,
     configRevision,
+    context,
+    onRefreshContext,
     onSelectModel,
     listModels,
   } = props;
@@ -116,6 +123,11 @@ export function ChatArea(props: ChatAreaProps) {
       alive = false;
     };
   }, [provider, baseUrl, activeProfile, configRevision, listModels]);
+
+  // 配置档（模型）变化后上下文窗口可能变化，重拉一次占用统计。
+  useEffect(() => {
+    onRefreshContext();
+  }, [configRevision, onRefreshContext]);
 
   const handleSend = () => {
     const t = text.trim();
@@ -173,7 +185,7 @@ export function ChatArea(props: ChatAreaProps) {
 
         {liveText && (
           <div className="flex justify-start">
-            <div className="min-w-0 max-w-[75%] rounded-lg border bg-card px-3.5 py-2">
+            <div className="min-w-0 max-w-[85%] text-sm">
               <Markdown text={liveText} />
               <span className="ml-0.5 inline-block h-4 w-1.5 animate-pulse bg-foreground/70 align-middle" />
             </div>
@@ -242,6 +254,7 @@ export function ChatArea(props: ChatAreaProps) {
                 </option>
               ))}
             </select>
+            <ContextMeter stats={context} onRefresh={onRefreshContext} />
           </div>
         )}
       </div>

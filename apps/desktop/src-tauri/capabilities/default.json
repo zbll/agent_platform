@@ -3,5 +3,14 @@
   "identifier": "default",
   "description": "主窗口默认能力（sidecar 由 Rust 侧启动，不经前端 shell API）",
   "windows": ["main"],
-  "permissions": ["core:default"]
+  "permissions": [
+    "core:default",
+    "core:event:allow-listen",
+    "core:window:allow-start-dragging",
+    "core:window:allow-minimize",
+    "core:window:allow-toggle-maximize",
+    "core:window:allow-close",
+    "core:window:allow-is-maximized",
+    "dialog:default"
+  ]
 }

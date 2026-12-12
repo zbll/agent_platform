@@ -88,6 +88,13 @@ describe("WS 协议校验", () => {
     expect(zRequest.safeParse({ id: 17, method: "models.list", params: {} }).success).toBe(false);
   });
 
+  it("context.get 需要 sessionId", () => {
+    expect(
+      zRequest.safeParse({ id: 18, method: "context.get", params: { sessionId: "s1" } }).success,
+    ).toBe(true);
+    expect(zRequest.safeParse({ id: 19, method: "context.get", params: {} }).success).toBe(false);
+  });
+
   it("config.activate / config.saveProfiles 校验", () => {
     expect(zRequest.safeParse({ id: 18, method: "config.activate", params: { name: "a" } }).success).toBe(true);
     expect(zRequest.safeParse({ id: 19, method: "config.activate", params: {} }).success).toBe(false);

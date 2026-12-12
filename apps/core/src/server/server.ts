@@ -119,6 +119,12 @@ async function handleMessage(
       break;
     }
 
+    case "context.get": {
+      const stats = await runtime.contextStats(req.params.sessionId);
+      respond(ws, { id: req.id, ok: true, result: stats });
+      break;
+    }
+
     case "session.update": {
       try {
         const meta = runtime.updateSession(req.params.sessionId, {
