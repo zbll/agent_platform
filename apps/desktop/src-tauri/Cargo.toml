@@ -1,6 +1,6 @@
 [package]
 name = "agent-platform"
-version = "0.1.1"
+version = "0.2.0"
 description = "Agent Platform 桌面壳（薄壳）"
 edition = "2021"
 

@@ -5,6 +5,16 @@
 
 ## [Unreleased]
 
+### Planned
+
+- 桌面安装包、代码签名与自动更新（M5）
+- macOS / Linux 桌面壳实机验收
+- anthropic / ollama provider 实测
+
+## [0.2.0] - 2026-12-13
+
+新增联网搜索、文档产出、MCP 远端接入、首次启动引导与长会话压缩。
+
 ### Added
 
 - `session.pending` 协议与会话列表 `pending` 标注：应用重启或切换会话后可恢复挂起的审批/澄清，侧栏继续显示「等待审批」。
@@ -33,12 +43,6 @@
 ### Removed
 
 - 移除文档与设置页中的内置 `echo` 示例 MCP；`mcp-echo.mjs` 仅作为集成测试 fixture 保留在 `apps/core/test/fixtures/`。
-
-### Planned
-
-- 桌面安装包、代码签名与自动更新（M5）
-- macOS / Linux 桌面壳实机验收
-- anthropic / ollama provider 实测
 
 ## [0.1.1] - 2026-12-12
 
