@@ -23,6 +23,7 @@ bun run shell             # 启动 Tauri 桌面壳（需 Rust + MSVC Build Tools
 bun run shell:portable    # 打包便携版 exe（自动编译 sidecar 并放到 exe 同目录）
 bun run shell:build       # 打包当前平台桌面安装包（默认 MSI，需 GitHub 下载 WiX）
 bun run shell:build:nsis  # 可选 NSIS 安装包（需能下载/解压 NSIS）
+bun run outputs           # 把已有安装包收集到根目录 outputs/
 bun run sidecar           # 编译 core 为单文件 sidecar（apps/core/dist/agent-core）
 bun --cwd apps/core script/smoke.mjs             # mock 审批闭环冒烟
 ```

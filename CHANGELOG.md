@@ -12,6 +12,7 @@
 ### Changed
 
 - Windows 安装包默认只产 MSI（避开部分环境 NSIS 解压被安全软件拒绝）；NSIS 保留为 `bun run shell:build:nsis`。
+- 安装包构建后自动复制到根目录 `outputs/`（已 gitignore）；新增 `bun run outputs` 只收集现有产物。
 
 ### Fixed
 

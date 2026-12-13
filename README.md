@@ -34,6 +34,7 @@ bun run desktop    # 启动前端 dev server（http://localhost:5173）
 bun run shell      # 启动 Tauri 桌面壳（需 Rust + MSVC Build Tools；自动编译 sidecar）
 bun run shell:build # 打包安装包（默认 MSI，首次需能访问 GitHub 下载 WiX）
 bun run shell:build:nsis # 可选 NSIS 安装包（需能下载/解压 NSIS）
+bun run outputs      # 把已有安装包收集到根目录 outputs/
 ```
 
 > 桌面壳生成随机 token，并让 sidecar 监听**临时端口**（`AGENT_PORT=0`），再把实际 WS 地址与 token
@@ -127,6 +128,7 @@ sidecar 由 `apps/desktop/script/prepare-sidecar.mjs` 编译并按 `<name>-<targ
 > ```
 >
 > 安装包产物在 `apps/desktop/src-tauri/target/release/bundle/msi/`（NSIS 在 `bundle/nsis/`）。
+> 构建脚本会自动复制到仓库根目录 `outputs/`（已 gitignore）；只收集现有产物可运行 `bun run outputs`。
 > 若 NSIS 解压中断留下残缺缓存（例如被杀软拦截），删除 Tauri 缓存目录下的 `nsis-3.13` 后重试。
 >
 > 安装包验收（干净 Windows，未安装 Bun/Rust）：

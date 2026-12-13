@@ -113,6 +113,7 @@ bun run shell           # tauri dev: build the sidecar, then start Vite and the 
 bun run shell:portable  # portable build: release exe with the sidecar next to it
 bun run shell:build     # installer (MSI by default; needs GitHub access for WiX)
 bun run shell:build:nsis # optional NSIS installer (needs NSIS download/extraction; see mirror note below)
+bun run outputs          # copy existing installers to the root outputs/ directory
 ```
 
 Shell flow (`apps/desktop/src-tauri/src/lib.rs`): generate a random token → spawn `agent-core` as
@@ -131,6 +132,8 @@ sidecar is built by `apps/desktop/script/prepare-sidecar.mjs` and copied to
 > `TAURI_BUNDLER_TOOLS_GITHUB_MIRROR`.
 >
 > Installers are written to `apps/desktop/src-tauri/target/release/bundle/msi/` (and `bundle/nsis/`).
+> Build scripts also copy them to the root `outputs/` directory (gitignored); run `bun run outputs`
+> to collect existing artifacts only.
 > If NSIS extraction was interrupted and left a partial cache (e.g. blocked by antivirus), delete
 > the `nsis-3.13` directory under Tauri's cache and retry.
 >
