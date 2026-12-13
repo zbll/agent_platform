@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { HumanMessage, RemoveMessage, type BaseMessage } from "@langchain/core/messages";
-import { Command, REMOVE_ALL_MESSAGES } from "@langchain/langgraph";
+import { Command, REMOVE_ALL_MESSAGES, type StateSnapshot } from "@langchain/langgraph";
 import type {
   ApprovalDecision,
   ChatItem,
@@ -335,16 +335,86 @@ export class AgentRuntime {
       return items;
     }
 
-    // 兼容启用压缩事件记录之前的旧会话：在末尾提示此前已被压缩的历史。
+    // 兼容启用压缩事件记录之前的旧会话：从 checkpoint 历史还原压缩发生的位置。
     const summary = gs.values.summary as string | undefined;
     const summaryCount = Math.min(Number(gs.values.summaryCount ?? 0), items.length);
     if (summaryCount > 0 && summary?.trim()) {
-      items.push({
-        role: "system",
-        content: `上下文已压缩：此前 ${summaryCount} 条消息已并入摘要`,
-      });
+      const legacy = await this.legacyCompactions(sessionId, items.length, summaryCount);
+      let shift = 0;
+      for (const { position, item } of legacy.sort((a, b) => a.position - b.position)) {
+        items.splice(position + shift, 0, item);
+        shift += 1;
+      }
     }
     return items;
+  }
+
+  /**
+   * 从 checkpoint 历史还原旧会话的压缩事件位置（事件记录上线前的数据）。
+   *
+   * 相邻快照中 `summaryCount` 增大即发生了一次压缩；压缩发生在较旧快照之后、
+   * 较新快照的节点之前，因此位置取较旧快照的消息条数。
+   *
+   * @param sessionId 会话 id。
+   * @param messageCount 当前消息总数。
+   * @param summaryCount 当前已被摘要覆盖的条数。
+   * @returns 按位置排序的压缩记录。
+   */
+  private async legacyCompactions(
+    sessionId: string,
+    messageCount: number,
+    summaryCount: number,
+  ): Promise<Array<{ position: number; item: ChatItem }>> {
+    const fallback = () => [
+      this.legacyCompactionItem(
+        Math.min(summaryCount, messageCount),
+        summaryCount,
+        Math.max(0, messageCount - summaryCount),
+      ),
+    ];
+    const states: StateSnapshot[] = [];
+    try {
+      for await (const state of this.graph.getStateHistory({ configurable: { thread_id: sessionId } })) {
+        states.push(state);
+        // 更早的快照尚未发生压缩，不必继续回溯。
+        if (Number(state.values.summaryCount ?? 0) === 0) break;
+      }
+    } catch {
+      return fallback();
+    }
+
+    const events: Array<{ position: number; item: ChatItem }> = [];
+    for (let i = 0; i + 1 < states.length; i += 1) {
+      const newer = states[i]!;
+      const older = states[i + 1]!;
+      const next = Number(newer.values.summaryCount ?? 0);
+      const prev = Number(older.values.summaryCount ?? 0);
+      if (next <= prev) continue;
+      const olderMessages = (older.values.messages ?? []) as BaseMessage[];
+      const newerMessages = (newer.values.messages ?? []) as BaseMessage[];
+      events.push(
+        this.legacyCompactionItem(
+          Math.min(olderMessages.length, messageCount),
+          next - prev,
+          Math.max(0, newerMessages.length - next),
+        ),
+      );
+    }
+    return events.length > 0 ? events : fallback();
+  }
+
+  private legacyCompactionItem(
+    position: number,
+    summarized: number,
+    remaining: number,
+  ): { position: number; item: ChatItem } {
+    return {
+      position,
+      item: {
+        role: "system",
+        content: `上下文已压缩：${summarized} 条历史消息并入摘要，保留最近 ${remaining} 条`,
+      },
+    };
   }
 
   /**
