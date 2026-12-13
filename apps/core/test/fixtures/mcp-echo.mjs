@@ -1,14 +1,7 @@
 /**
- * 本地 MCP echo server（stdio）：用于 MCP 集成的一键验收/演示。
+ * 测试用最小 MCP echo server（stdio）：仅供 MCP 集成测试，不随产品配置下发。
  *
- * 启动示例（配合 core 配置 `[mcp.servers.echo]`）：
- * ```toml
- * [mcp.servers.echo]
- * type = "stdio"
- * command = "bun"
- * args = ["run", "--cwd", "apps/core", "script/mcp-echo.mjs"]
- * ```
- * 提供单个工具 `echo(text)`：原样回显。
+ * 用法见 `apps/core/test/mcp.test.ts`；提供单个工具 `echo(text)`：原样回显。
  *
  * 注意：stdout 是 MCP 协议通道，日志一律写到 stderr。
  */

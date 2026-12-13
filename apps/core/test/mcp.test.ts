@@ -10,7 +10,7 @@ import { loadConfig, readConfigFile } from "../src/config";
 import "../src/tools/registerBuiltins";
 
 /** 本地 echo MCP server 脚本（相对本测试文件）。 */
-const ECHO_SCRIPT = join(import.meta.dir, "../script/mcp-echo.mjs");
+const ECHO_SCRIPT = join(import.meta.dir, "fixtures/mcp-echo.mjs");
 
 describe("MCP 集成（stdio）", () => {
   it("连接 echo server：工具注册、调用回显、断开后反注册", async () => {

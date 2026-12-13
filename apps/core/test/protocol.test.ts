@@ -140,7 +140,7 @@ describe("WS 协议校验", () => {
     const ok = zRequest.safeParse({
       id: 9,
       method: "mcp.set",
-      params: { servers: { echo: { type: "stdio", command: "bun", args: ["script/mcp-echo.mjs"] } } },
+      params: { servers: { demo: { type: "stdio", command: "bun", args: ["server.mjs"] } } },
     });
     expect(ok.success).toBe(true);
     const bad = zRequest.safeParse({
