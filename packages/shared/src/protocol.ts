@@ -142,14 +142,24 @@ export const zRequest = z.discriminatedUnion("method", [
     params: z.object({
       servers: z.record(
         z.string(),
-        z.object({
-          type: z.literal("stdio").optional(),
-          command: z.string(),
-          args: z.array(z.string()).optional(),
-          env: z.record(z.string(), z.string()).optional(),
-          /** 是否启用；停用的不连接。 */
-          enabled: z.boolean().optional(),
-        }),
+        z.union([
+          z.object({
+            type: z.literal("stdio").optional(),
+            command: z.string().min(1),
+            args: z.array(z.string()).optional(),
+            env: z.record(z.string(), z.string()).optional(),
+            /** 是否启用；停用的不连接。 */
+            enabled: z.boolean().optional(),
+          }),
+          z.object({
+            type: z.enum(["http", "sse"]),
+            /** 远端 MCP 端点（streamable HTTP / SSE）。 */
+            url: z.string().url(),
+            headers: z.record(z.string(), z.string()).optional(),
+            /** 是否启用；停用的不连接。 */
+            enabled: z.boolean().optional(),
+          }),
+        ]),
       ),
     }),
   }),

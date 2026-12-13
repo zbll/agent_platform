@@ -50,6 +50,7 @@ bun run outputs      # 把已有安装包收集到根目录 outputs/
 | `AGENT_BASE_URL` | 无 | OpenAI 兼容端点等 baseURL |
 | `AGENT_DB_PATH` | `~/.agent-platform/agent.db` | 会话与 checkpoint 持久化路径 |
 | `AGENT_CONFIG_PATH` | `~/.agent-platform/config.toml` | 配置文件（设置页写入 provider/配置档等；API key 加密落盘 `api_key_enc`） |
+| `AGENT_MCP_JSON` | `<cwd>/.mcp.json` | 项目级 MCP 配置路径；同名服务以 `config.toml` 为准 |
 | `AGENT_HOST` / `AGENT_PORT` | `127.0.0.1` / `8765` | WS 服务监听地址；`AGENT_PORT=0` 表示由系统分配（桌面壳使用） |
 | `AGENT_WS_TOKEN` | 无 | WS 握手 token；设置后要求客户端带同一 token（`?token=` 或 `x-agent-token` 头），由桌面壳注入。`/healthz` 始终公开 |
 | `AGENT_SEARCH_PROVIDER` | 设置页（未配置时自动：有 Tavily key 用 `tavily`，否则 `bing`） | 覆盖 `web_search` 搜索源：`bing` / `tavily` |
@@ -81,10 +82,11 @@ bun run core
 Tavily（环境变量 `TAVILY_API_KEY` / `AGENT_SEARCH_PROVIDER` 可临时覆盖）。工具只返回标题、链接和摘要，
 需要全文时模型会继续调用 `web_fetch`。默认 Bing RSS 适合本地/个人使用；生产环境建议配置 Tavily 等正式搜索 API。
 
-### 扩展工具（MCP，v1 stdio）
+### 扩展工具（MCP）
 
-在 `config.toml` 里声明任意 stdio MCP server，core 启动时自动拉取其工具进注册表
-（命名 `服务名_工具名`，风险默认 medium 走审批）。示例（需要目标机器上已安装 Node）：
+在 `config.toml` 里声明任意 MCP server，core 启动时自动拉取其工具进注册表
+（命名 `服务名_工具名`，风险默认 medium 走审批）。支持 `stdio`、`http`（streamable HTTP）
+与 `sse` 三种传输。示例（stdio 需要目标机器上已安装 Node）：
 
 ```toml
 [mcp.servers.filesystem]
@@ -92,9 +94,18 @@ type = "stdio"
 command = "npx"
 args = ["-y", "@modelcontextprotocol/server-filesystem", "C:/some/dir"]
 enabled = true
+
+[mcp.servers.remote]
+type = "http"
+url = "https://example.com/mcp"
+headers = { Authorization = "Bearer ..." }
 ```
 
-`command` 按 PATH 查找；也可以在**设置页**「MCP 服务」区块增删/编辑、启用/停用并「保存 MCP 并重连」（写入同一 `config.toml`）。MCP 配置按用户保存，新机器默认没有服务。`mcp.list` 可查各 server 连接状态；`.mcp.json` 沿用与 http/sse 传输为后续版本。
+`command` 按 PATH 查找。也可以在**设置页**「MCP 服务」区块增删/编辑、选择传输方式、启用/停用并「保存 MCP 并重连」（写入同一 `config.toml`）。
+
+项目级配置沿用 Claude Code 的 `.mcp.json`（`mcpServers` 映射），默认读取进程工作目录下的 `.mcp.json`，也可用 `AGENT_MCP_JSON` 指定路径。同名的 `config.toml` 配置优先；未修改的项目级服务不会复制进用户配置，在设置页修改后会写入 `config.toml` 覆盖。`.mcp.json` 里的 `${VAR}` 会用环境变量展开。
+
+`mcp.list` 可查各 server 连接状态与来源（`config` / `project`）。请求头与 stdio `env` 目前明文保存在 `config.toml`，请避免把长期密钥写进共享配置。
 
 ### 冒烟脚本
 
@@ -176,7 +187,7 @@ AGENT_WS_TOKEN=your-token ./apps/core/dist/agent-core
 - [x] M2 真实 provider 接入（OpenAI 兼容已用 DeepSeek 验证；anthropic / ollama 已实现待验）
 - [x] M2 bun:sqlite 持久化 checkpointer + 会话索引（跨重启可恢复）
 - [x] M2 配置文件化（config.toml：provider 可经前端设置页保存并即时生效；API key 加密落盘 `api_key_enc`）
-- [x] M2 MCP 集成 v1（stdio：`[mcp.servers]` 配置 + 设置页增删改与启用/停用，远端工具拉平进注册表；http/sse 后续）
+- [x] M2 MCP 集成 v1（stdio / http / sse：`[mcp.servers]` 与项目级 `.mcp.json` + 设置页增删改与启用/停用，远端工具拉平进注册表）
 - [x] M2 web_search（Bing RSS 默认，无需 key；Tavily 可选）
 - [x] M3 前端 UI 骨架（会话 / 聊天流 / 工具卡片 / 审批抽屉 / 设置页）
 - [x] M4 澄清（`ask_user`，独立 ask 节点 interrupt）+ 会话级免审批（按工具名）
@@ -185,7 +196,7 @@ AGENT_WS_TOKEN=your-token ./apps/core/dist/agent-core
 - [x] M3 前置：sidecar 单文件编译 + WS 握手 token 鉴权
 - [x] M3 Tauri 2 桌面壳：sidecar 启动 / 临时端口 / token 与 URL 注入 / 退出回收
 - [ ] M3 剩余：干净机器安装包验收（MSI 已产出；NSIS 解压受本机安全软件限制，保留为可选脚本）
-- [ ] M4 剩余：MCP http/sse 与 `.mcp.json` 沿用
+- [ ] M4 剩余：无（MCP http/sse 与 `.mcp.json` 已支持）
 
 ## 反馈与问题
 

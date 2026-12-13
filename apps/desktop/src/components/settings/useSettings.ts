@@ -9,6 +9,7 @@ import type {
 import {
   mcpRowFromInfo,
   rowsFromConfig,
+  textToHeaders,
   toProfiles,
   type McpDraft,
   type McpEditState,
@@ -200,13 +201,22 @@ export function useSettings({
     for (const r of nextRows) {
       const name = r.name.trim();
       if (!name) continue;
-      const args = r.args.trim();
-      servers[name] = {
-        type: "stdio",
-        command: r.command.trim(),
-        args: args ? args.split(/\s+/).filter(Boolean) : undefined,
-        enabled: r.enabled,
-      };
+      if (r.type === "stdio") {
+        const args = r.args.trim();
+        servers[name] = {
+          type: "stdio",
+          command: r.command.trim(),
+          args: args ? args.split(/\s+/).filter(Boolean) : undefined,
+          enabled: r.enabled,
+        };
+      } else {
+        servers[name] = {
+          type: r.type,
+          url: r.url.trim(),
+          headers: textToHeaders(r.headers),
+          enabled: r.enabled,
+        };
+      }
     }
     const list = await saveMcp(servers);
     setMcpRows(list.map(mcpRowFromInfo));
@@ -237,8 +247,24 @@ export function useSettings({
   const openMcpEdit = (key: string) => {
     const row = mcpRows.find((r) => r.key === key);
     const draft: McpDraft = row
-      ? { name: row.name, command: row.command, args: row.args, enabled: row.enabled }
-      : { name: "", command: "", args: "", enabled: true };
+      ? {
+          name: row.name,
+          type: row.type,
+          command: row.command,
+          args: row.args,
+          url: row.url,
+          headers: row.headers,
+          enabled: row.enabled,
+        }
+      : {
+          name: "",
+          type: "stdio",
+          command: "",
+          args: "",
+          url: "",
+          headers: "",
+          enabled: true,
+        };
     setMcpEdit({ key: row ? key : `new-${Date.now()}`, isNew: !row, draft });
   };
 
@@ -249,15 +275,34 @@ export function useSettings({
     if (!mcpEdit) return;
     const name = mcpEdit.draft.name.trim();
     if (!name) return setNotice({ kind: "err", text: "服务名不能为空" });
-    if (!mcpEdit.draft.command.trim()) return setNotice({ kind: "err", text: "命令不能为空" });
+    if (mcpEdit.draft.type === "stdio") {
+      if (!mcpEdit.draft.command.trim()) return setNotice({ kind: "err", text: "命令不能为空" });
+    } else {
+      const url = mcpEdit.draft.url.trim();
+      if (!url) return setNotice({ kind: "err", text: "URL 不能为空" });
+      try {
+        const parsed = new URL(url);
+        if (parsed.protocol !== "http:" && parsed.protocol !== "https:") throw new Error();
+      } catch {
+        return setNotice({ kind: "err", text: "URL 必须是 http/https 地址" });
+      }
+    }
+    try {
+      textToHeaders(mcpEdit.draft.headers);
+    } catch (e) {
+      return setNotice({ kind: "err", text: (e as Error).message });
+    }
     if (mcpRows.some((r) => r.key !== mcpEdit.key && r.name.trim() === name)) {
       return setNotice({ kind: "err", text: `服务名重复：${name}` });
     }
     const newRow: McpRow = {
       key: mcpEdit.key,
       name,
+      type: mcpEdit.draft.type,
       command: mcpEdit.draft.command,
       args: mcpEdit.draft.args,
+      url: mcpEdit.draft.url,
+      headers: mcpEdit.draft.headers,
       enabled: mcpEdit.draft.enabled,
       tools: 0,
     };

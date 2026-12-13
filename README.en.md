@@ -51,6 +51,7 @@ Configuration is available through environment variables (see `apps/core/src/con
 | `AGENT_BASE_URL` | none | Base URL for OpenAI-compatible endpoints |
 | `AGENT_DB_PATH` | `~/.agent-platform/agent.db` | Session and checkpoint storage |
 | `AGENT_CONFIG_PATH` | `~/.agent-platform/config.toml` | Settings file (profiles etc.; API keys are stored encrypted as `api_key_enc`) |
+| `AGENT_MCP_JSON` | `<cwd>/.mcp.json` | Project-level MCP config path; same-named `config.toml` entries win |
 | `AGENT_HOST` / `AGENT_PORT` | `127.0.0.1` / `8765` | WS listen address; `AGENT_PORT=0` lets the OS choose (used by the shell) |
 | `AGENT_WS_TOKEN` | none | WS handshake token; when set, clients must present it (`?token=` or `x-agent-token`). `/healthz` stays public |
 | `AGENT_SEARCH_PROVIDER` | settings page (auto when unset: `tavily` with a Tavily key, otherwise `bing`) | Overrides the `web_search` source: `bing` / `tavily` |
@@ -87,11 +88,12 @@ environment variables override it temporarily). The tool returns only titles, li
 the model calls `web_fetch` when it needs the full page. Bing RSS is fine for local/personal use;
 use a formal search API such as Tavily for production.
 
-### Extending tools (MCP, v1 stdio)
+### Extending tools (MCP)
 
-Declare any stdio MCP server in `config.toml`; the core pulls its tools into the registry at
+Declare any MCP server in `config.toml`; the core pulls its tools into the registry at
 startup (named `serverName_toolName`; risk defaults to medium, so calls require approval).
-Example (requires Node on the target machine):
+`stdio`, `http` (streamable HTTP), and `sse` transports are supported. Example (stdio
+requires Node on the target machine):
 
 ```toml
 [mcp.servers.filesystem]
@@ -99,12 +101,26 @@ type = "stdio"
 command = "npx"
 args = ["-y", "@modelcontextprotocol/server-filesystem", "C:/some/dir"]
 enabled = true
+
+[mcp.servers.remote]
+type = "http"
+url = "https://example.com/mcp"
+headers = { Authorization = "Bearer ..." }
 ```
 
-`command` is resolved from PATH. You can also add/edit/enable/disable servers under
-**Settings → MCP** and click "save and reconnect" (same `config.toml`). MCP config is stored
-per user, so a fresh machine starts with no servers. `mcp.list` reports connection status.
-`.mcp.json` support and http/sse transports are planned for a later version.
+`command` is resolved from PATH. You can also add/edit servers, pick a transport, and
+enable/disable them under **Settings → MCP** and click "save and reconnect" (same
+`config.toml`).
+
+Project-level config follows Claude Code's `.mcp.json` (`mcpServers` map). The core reads
+`.mcp.json` from its working directory by default; set `AGENT_MCP_JSON` to point elsewhere.
+A same-named `config.toml` entry wins. Unmodified project servers are not copied into user
+config; editing one in Settings writes a `config.toml` override. `${VAR}` in `.mcp.json` is
+expanded from the environment.
+
+`mcp.list` reports connection status and source (`config` / `project`). Headers and stdio
+`env` are currently stored in plaintext in `config.toml`; avoid long-lived secrets in a
+shared config.
 
 ### Smoke scripts
 
@@ -187,7 +203,7 @@ bundled runtime or an absolute path.
 - [x] M2 real providers (OpenAI-compatible verified with DeepSeek; Anthropic / Ollama implemented, pending verification)
 - [x] M2 bun:sqlite checkpointer + session index (survives restart)
 - [x] M2 `config.toml` settings (provider saved from the UI takes effect immediately; API key encrypted as `api_key_enc`)
-- [x] M2 MCP v1 (stdio: `[mcp.servers]`, add/edit/enable/disable in the UI, remote tools flattened into the registry; http/sse later)
+- [x] M2 MCP integration v1 (stdio / http / sse: `[mcp.servers]` and project-level `.mcp.json`, add/edit/enable/disable in the UI; remote tools flattened into the registry)
 - [x] M2 `web_search` (Bing RSS by default, no key; optional Tavily)
 - [x] M3 frontend UI skeleton (sessions / chat stream / tool cards / approval drawer / settings)
 - [x] M4 clarification (`ask_user`, separate ask-node interrupt) + session-level tool exemptions
@@ -196,7 +212,7 @@ bundled runtime or an absolute path.
 - [x] M3 prerequisite: single-file sidecar build + WS token authentication
 - [x] M3 Tauri 2 shell: sidecar launch / temporary port / token and URL injection / child cleanup
 - [ ] M3 remaining: clean-machine installer acceptance (MSI built locally; NSIS extraction is blocked by a local permission issue)
-- [ ] M4 remaining: MCP http/sse and `.mcp.json`
+- [ ] M4 remaining: none (MCP http/sse and `.mcp.json` are supported)
 
 ## Feedback
 

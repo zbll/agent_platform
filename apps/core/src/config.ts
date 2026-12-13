@@ -59,13 +59,20 @@ export interface PersistedProfile {
   api_key_enc?: string;
 }
 
-/** 单个 MCP server 配置（`[mcp.servers.<name>]`，v1 仅 stdio）。 */
+/** 单个 MCP server 配置（`[mcp.servers.<name>]` 或项目级 `.mcp.json`）。 */
 export interface PersistedMcpServer {
-  type?: "stdio";
-  /** 启动命令（如 `bun`）。 */
+  /** 传输类型；缺省时按 `url` 推断 http，否则 stdio。 */
+  type?: "stdio" | "http" | "sse";
+  /** stdio：启动命令（如 `bun`）。 */
   command?: string;
+  /** stdio：命令参数。 */
   args?: string[];
+  /** stdio：子进程环境变量。 */
   env?: Record<string, string>;
+  /** http/sse：服务端 URL。 */
+  url?: string;
+  /** http/sse：请求头（如 Authorization）。 */
+  headers?: Record<string, string>;
   /** 是否启用；停用的不连接。 */
   enabled?: boolean;
 }
@@ -133,6 +140,166 @@ export function readConfigFile(path: string = DEFAULT_CONFIG_PATH): PersistedCon
   } catch (err) {
     throw new Error(`解析配置文件失败: ${resolved}: ${(err as Error).message}`);
   }
+}
+
+/**
+ * 展开字符串里的 `${VAR}`（项目级 `.mcp.json` 常用它引用环境变量）。
+ * 未定义的变量保持原样，避免把 token 静默替换成空串。
+ *
+ * @param value 原始字符串。
+ * @param env 环境变量来源。
+ * @returns 展开后的字符串。
+ */
+function expandEnv(value: string, env: NodeJS.ProcessEnv): string {
+  return value.replace(/\$\{([A-Za-z_][A-Za-z0-9_]*)\}/g, (match, name: string) => {
+    const replacement = env[name];
+    return replacement === undefined ? match : replacement;
+  });
+}
+
+/**
+ * 解析 `.mcp.json` 文本（Claude Code 风格 `mcpServers` 映射）。
+ *
+ * 支持 `stdio` / `http` / `sse`，缺省 `type` 时按 `url` 推断 http，否则按 command 推断 stdio。
+ *
+ * @param text 文件内容。
+ * @param env 环境变量来源（用于 `${VAR}` 展开）。
+ * @returns 服务名 → 配置。
+ * @throws JSON 非法、`mcpServers` 缺失或单个服务配置不完整时抛错。
+ */
+export function parseMcpJson(
+  text: string,
+  env: NodeJS.ProcessEnv = process.env,
+): Record<string, PersistedMcpServer> {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text);
+  } catch (err) {
+    throw new Error(`JSON 解析失败: ${(err as Error).message}`);
+  }
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+    throw new Error("顶层必须是对象");
+  }
+  const servers = (parsed as { mcpServers?: unknown }).mcpServers;
+  if (!servers || typeof servers !== "object" || Array.isArray(servers)) {
+    throw new Error("缺少 mcpServers 对象");
+  }
+
+  const result: Record<string, PersistedMcpServer> = {};
+  for (const [name, raw] of Object.entries(servers as Record<string, unknown>)) {
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+      throw new Error(`服务 ${name} 的配置必须是对象`);
+    }
+    const obj = raw as Record<string, unknown>;
+    const rawType = obj.type;
+    const url = typeof obj.url === "string" ? expandEnv(obj.url, env).trim() : undefined;
+    const command =
+      typeof obj.command === "string" ? expandEnv(obj.command, env).trim() : undefined;
+
+    let type: PersistedMcpServer["type"];
+    if (rawType === undefined) {
+      type = url ? "http" : command ? "stdio" : undefined;
+    } else if (rawType === "http" || rawType === "sse" || rawType === "stdio") {
+      type = rawType;
+    } else if (rawType === "streamable-http" || rawType === "streamableHttp") {
+      type = "http";
+    } else {
+      throw new Error(`服务 ${name} 的 type 不支持: ${String(rawType)}`);
+    }
+
+    const cfg: PersistedMcpServer = { type };
+    if (type === "stdio") {
+      if (!command) throw new Error(`服务 ${name} 缺少 command`);
+      cfg.command = command;
+      if (obj.args !== undefined) {
+        if (!Array.isArray(obj.args) || obj.args.some((a) => typeof a !== "string")) {
+          throw new Error(`服务 ${name} 的 args 必须是字符串数组`);
+        }
+        cfg.args = (obj.args as string[]).map((a) => expandEnv(a, env));
+      }
+      if (obj.env !== undefined) cfg.env = stringRecord(name, "env", obj.env, env);
+    } else if (type === "http" || type === "sse") {
+      if (!url) throw new Error(`服务 ${name} 缺少 url`);
+      let parsedUrl: URL;
+      try {
+        parsedUrl = new URL(url);
+      } catch {
+        throw new Error(`服务 ${name} 的 url 非法: ${url}`);
+      }
+      if (parsedUrl.protocol !== "http:" && parsedUrl.protocol !== "https:") {
+        throw new Error(`服务 ${name} 的 url 仅支持 http/https: ${url}`);
+      }
+      cfg.url = url;
+      if (obj.headers !== undefined) cfg.headers = stringRecord(name, "headers", obj.headers, env);
+    } else {
+      throw new Error(`服务 ${name} 缺少 command 或 url`);
+    }
+    if (obj.enabled !== undefined) {
+      if (typeof obj.enabled !== "boolean") throw new Error(`服务 ${name} 的 enabled 必须是布尔值`);
+      cfg.enabled = obj.enabled;
+    }
+    result[name] = cfg;
+  }
+  return result;
+}
+
+/** 校验并展开字符串映射（env/headers）。 */
+function stringRecord(
+  server: string,
+  field: string,
+  value: unknown,
+  env: NodeJS.ProcessEnv,
+): Record<string, string> {
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    throw new Error(`服务 ${server} 的 ${field} 必须是对象`);
+  }
+  const out: Record<string, string> = {};
+  for (const [key, raw] of Object.entries(value as Record<string, unknown>)) {
+    if (typeof raw !== "string") throw new Error(`服务 ${server} 的 ${field}.${key} 必须是字符串`);
+    out[key] = expandEnv(raw, env);
+  }
+  return out;
+}
+
+/**
+ * 读取项目级 `.mcp.json`；文件不存在时返回空对象。
+ *
+ * @param path 文件路径，支持 `~` 前缀。
+ * @param env 环境变量来源。
+ * @returns 服务名 → 配置。
+ * @throws 文件读取或解析失败时抛错。
+ */
+export function readMcpJsonFile(
+  path: string,
+  env: NodeJS.ProcessEnv = process.env,
+): Record<string, PersistedMcpServer> {
+  const resolved = resolveHome(path);
+  let raw: string;
+  try {
+    raw = readFileSync(resolved, "utf8");
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === "ENOENT") return {};
+    throw new Error(`读取 MCP 配置失败: ${resolved}: ${(err as Error).message}`);
+  }
+  try {
+    return parseMcpJson(raw, env);
+  } catch (err) {
+    throw new Error(`解析 MCP 配置失败: ${resolved}: ${(err as Error).message}`);
+  }
+}
+
+/**
+ * 合并项目级 `.mcp.json` 与 `config.toml` 的 MCP 配置；同名时以用户配置为准。
+ *
+ * @param project `.mcp.json` 里的服务。
+ * @param config `config.toml` 里的服务。
+ * @returns 合并后的服务表（不修改入参）。
+ */
+export function mergeMcpServers(
+  project: Record<string, PersistedMcpServer> = {},
+  config: Record<string, PersistedMcpServer> = {},
+): Record<string, PersistedMcpServer> {
+  return { ...project, ...config };
 }
 
 /**

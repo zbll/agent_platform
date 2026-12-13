@@ -21,6 +21,7 @@ import { computeContextStats } from "../context";
 import { createChatModel } from "../providers/factory";
 import {
   loadConfig,
+  mergeMcpServers,
   type AppConfig,
   type PersistedMcp,
   type PersistedMcpServer,
@@ -57,6 +58,8 @@ export interface AgentRuntimeOptions {
   configPath?: string;
   /** MCP server 配置（`config.toml` 的 `[mcp]` 段），异步连接并注册远端工具。 */
   mcp?: PersistedMcp;
+  /** 项目级 `.mcp.json` 服务；与 mcp 合并，同名时以 mcp 为准。 */
+  projectMcp?: Record<string, PersistedMcpServer>;
   /** 已保存的配置档（`config.toml` 的 `[providers]` + `[model].active`，含加密 key）。 */
   profiles?: { profiles: StoredProfile[]; active?: string };
   /** 搜索配置（`config.toml` 的 `[search]` 段，含加密 key）。 */
@@ -106,14 +109,14 @@ export class AgentRuntime {
     this.sessions = new SessionStore(this.db);
     this.config = new ConfigService(cfg, opts?.profiles, {
       configPath: opts?.configPath,
-      getMcp: () => ({ servers: this.mcp.cfg }),
+      getMcp: () => ({ servers: this.mcp.persistedServers() }),
       initSearch: opts?.search,
       onChanged: () => this.rebuildGraph(),
     });
-    this.mcp = new McpService(() => this.rebuildGraph());
+    this.mcp = new McpService(() => this.rebuildGraph(), opts?.projectMcp);
     this.rebuildGraph();
     // MCP 工具注册后需要重建图才会绑定给模型；失败不影响服务启动。
-    void this.mcp.connectIfNeeded(opts?.mcp?.servers);
+    void this.mcp.connectIfNeeded(mergeMcpServers(opts?.projectMcp, opts?.mcp?.servers));
   }
 
   /** 当前运行配置（由 ConfigService 持有）。 */

@@ -151,6 +151,27 @@ describe("WS 协议校验", () => {
     expect(bad.success).toBe(false);
   });
 
+  it("mcp.set 支持 http/sse，远端缺 url 被拒", () => {
+    for (const type of ["http", "sse"] as const) {
+      expect(
+        zRequest.safeParse({
+          id: 11,
+          method: "mcp.set",
+          params: {
+            servers: { remote: { type, url: "https://example.com/mcp", headers: { "X-A": "1" } } },
+          },
+        }).success,
+      ).toBe(true);
+    }
+    expect(
+      zRequest.safeParse({
+        id: 12,
+        method: "mcp.set",
+        params: { servers: { remote: { type: "http" } } },
+      }).success,
+    ).toBe(false);
+  });
+
   it("config.getSearch / config.saveSearch 通过；非法 provider 被拒", () => {
     expect(zRequest.safeParse({ id: 11, method: "config.getSearch" }).success).toBe(true);
     expect(

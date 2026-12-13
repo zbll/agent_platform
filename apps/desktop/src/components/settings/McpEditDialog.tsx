@@ -1,6 +1,7 @@
 import { Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
 import {
   Dialog,
   DialogContent,
@@ -9,7 +10,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import type { McpDraft, McpEditState } from "./types";
+import { field, type McpDraft, type McpEditState, type McpTransport } from "./types";
 
 interface McpEditDialogProps {
   mcpEdit: McpEditState | null;
@@ -20,17 +21,26 @@ interface McpEditDialogProps {
   onClose: () => void;
 }
 
+const TRANSPORTS: { value: McpTransport; label: string }[] = [
+  { value: "stdio", label: "stdio（本地进程）" },
+  { value: "http", label: "HTTP（streamable）" },
+  { value: "sse", label: "SSE（旧版远端）" },
+];
+
 /**
- * 二级弹窗：添加/编辑一个 MCP stdio 服务。
+ * 二级弹窗：添加/编辑一个 MCP 服务（stdio / HTTP / SSE）。
  */
 export function McpEditDialog(props: McpEditDialogProps) {
   const { mcpEdit, busy, onPatchDraft, onSave, onDelete, onClose } = props;
+  const isStdio = mcpEdit?.draft.type === "stdio";
   return (
     <Dialog open={!!mcpEdit} onOpenChange={(o) => !o && onClose()}>
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
           <DialogTitle>{mcpEdit && !mcpEdit.isNew ? "编辑 MCP 服务" : "添加 MCP 服务"}</DialogTitle>
-          <DialogDescription>stdio 服务；停用后不再连接、不注册工具。</DialogDescription>
+          <DialogDescription>
+            stdio 启动本地进程；HTTP / SSE 连接远端端点。停用后不再连接、不注册工具。
+          </DialogDescription>
         </DialogHeader>
         {mcpEdit && (
           <div className="space-y-3">
@@ -43,24 +53,65 @@ export function McpEditDialog(props: McpEditDialogProps) {
                 placeholder="如 filesystem"
               />
             </label>
-            <label htmlFor="mcp-command" className="block space-y-1">
-              <span className="text-xs text-muted-foreground">命令</span>
-              <Input
-                id="mcp-command"
-                value={mcpEdit.draft.command}
-                onChange={(e) => onPatchDraft({ command: e.target.value })}
-                placeholder="如 npx"
-              />
+            <label htmlFor="mcp-type" className="block space-y-1">
+              <span className="text-xs text-muted-foreground">传输方式</span>
+              <select
+                id="mcp-type"
+                className={`${field} w-full`}
+                value={mcpEdit.draft.type}
+                onChange={(e) => onPatchDraft({ type: e.target.value as McpTransport })}
+              >
+                {TRANSPORTS.map((t) => (
+                  <option key={t.value} value={t.value}>
+                    {t.label}
+                  </option>
+                ))}
+              </select>
             </label>
-            <label htmlFor="mcp-args" className="block space-y-1">
-              <span className="text-xs text-muted-foreground">参数（空格分隔）</span>
-              <Input
-                id="mcp-args"
-                value={mcpEdit.draft.args}
-                onChange={(e) => onPatchDraft({ args: e.target.value })}
-                placeholder="-y @modelcontextprotocol/server-filesystem C:/path"
-              />
-            </label>
+            {isStdio ? (
+              <>
+                <label htmlFor="mcp-command" className="block space-y-1">
+                  <span className="text-xs text-muted-foreground">命令</span>
+                  <Input
+                    id="mcp-command"
+                    value={mcpEdit.draft.command}
+                    onChange={(e) => onPatchDraft({ command: e.target.value })}
+                    placeholder="如 npx"
+                  />
+                </label>
+                <label htmlFor="mcp-args" className="block space-y-1">
+                  <span className="text-xs text-muted-foreground">参数（空格分隔）</span>
+                  <Input
+                    id="mcp-args"
+                    value={mcpEdit.draft.args}
+                    onChange={(e) => onPatchDraft({ args: e.target.value })}
+                    placeholder="-y @modelcontextprotocol/server-filesystem C:/path"
+                  />
+                </label>
+              </>
+            ) : (
+              <>
+                <label htmlFor="mcp-url" className="block space-y-1">
+                  <span className="text-xs text-muted-foreground">URL</span>
+                  <Input
+                    id="mcp-url"
+                    value={mcpEdit.draft.url}
+                    onChange={(e) => onPatchDraft({ url: e.target.value })}
+                    placeholder="https://example.com/mcp"
+                  />
+                </label>
+                <label htmlFor="mcp-headers" className="block space-y-1">
+                  <span className="text-xs text-muted-foreground">请求头（每行 Key: Value）</span>
+                  <Textarea
+                    id="mcp-headers"
+                    rows={3}
+                    value={mcpEdit.draft.headers}
+                    onChange={(e) => onPatchDraft({ headers: e.target.value })}
+                    placeholder="Authorization: Bearer ..."
+                  />
+                </label>
+              </>
+            )}
             <label className="flex items-center gap-2 text-sm">
               <input
                 type="checkbox"

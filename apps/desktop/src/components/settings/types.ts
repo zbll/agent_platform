@@ -21,14 +21,23 @@ export interface ProfileRow {
   hasKey?: boolean;
 }
 
+/** MCP 传输类型。 */
+export type McpTransport = "stdio" | "http" | "sse";
+
 /** MCP 服务的编辑/展示形态。 */
 export interface McpRow {
   key: string;
   name: string;
+  type: McpTransport;
   command: string;
   args: string;
+  url: string;
+  /** 每行 `Key: Value`，便于编辑。 */
+  headers: string;
   enabled: boolean;
   status?: "connected" | "error" | "disabled";
+  /** 配置来源：项目级 `.mcp.json` 或用户配置。 */
+  source?: "config" | "project";
   tools: number;
   error?: string;
 }
@@ -36,8 +45,11 @@ export interface McpRow {
 /** MCP 编辑弹窗的草稿。 */
 export interface McpDraft {
   name: string;
+  type: McpTransport;
   command: string;
   args: string;
+  url: string;
+  headers: string;
   enabled: boolean;
 }
 
@@ -90,13 +102,51 @@ export const rowsFromConfig = (c: ProviderConfig): ProfileRow[] =>
  * @param s 服务端返回的 MCP 服务状态。
  * @returns 设置页 MCP 行。
  */
-export const mcpRowFromInfo = (s: McpServerInfo): McpRow => ({
-  key: s.name,
-  name: s.name,
-  command: s.config?.command ?? "",
-  args: (s.config?.args ?? []).join(" "),
-  enabled: s.config?.enabled !== false,
-  status: s.status,
-  tools: s.tools,
-  error: s.error,
-});
+export const mcpRowFromInfo = (s: McpServerInfo): McpRow => {
+  const cfg = s.config;
+  return {
+    key: s.name,
+    name: s.name,
+    type: cfg?.type ?? (cfg?.url ? "http" : "stdio"),
+    command: cfg?.command ?? "",
+    args: (cfg?.args ?? []).join(" "),
+    url: cfg?.url ?? "",
+    headers: headersToText(cfg?.headers),
+    enabled: cfg?.enabled !== false,
+    status: s.status,
+    source: s.source,
+    tools: s.tools,
+    error: s.error,
+  };
+};
+
+/**
+ * 请求头映射 → 多行文本。
+ *
+ * @param headers 请求头。
+ * @returns 每行 `Key: Value`；空映射返回空串。
+ */
+export function headersToText(headers?: Record<string, string>): string {
+  return Object.entries(headers ?? {})
+    .map(([key, value]) => `${key}: ${value}`)
+    .join("\n");
+}
+
+/**
+ * 多行文本 → 请求头映射。
+ *
+ * @param text 每行 `Key: Value`。
+ * @returns 请求头；空文本返回 undefined。
+ * @throws 行内缺少冒号或键为空时抛错。
+ */
+export function textToHeaders(text: string): Record<string, string> | undefined {
+  const headers: Record<string, string> = {};
+  for (const [index, raw] of text.split(/\r?\n/).entries()) {
+    const line = raw.trim();
+    if (!line) continue;
+    const colon = line.indexOf(":");
+    if (colon <= 0) throw new Error(`请求头第 ${index + 1} 行格式应为 Key: Value`);
+    headers[line.slice(0, colon).trim()] = line.slice(colon + 1).trim();
+  }
+  return Object.keys(headers).length > 0 ? headers : undefined;
+}
