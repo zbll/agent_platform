@@ -4,7 +4,9 @@ import { useTheme } from "@/hooks/useTheme";
 import { Sidebar } from "@/components/Sidebar";
 import { ChatArea } from "@/components/ChatArea";
 import { SettingsDialog } from "@/components/SettingsDialog";
+import { OnboardingDialog } from "@/components/onboarding/OnboardingDialog";
 import { TitleBar } from "@/components/TitleBar";
+import { onboardingDismissed, setOnboardingDismissed } from "@/lib/preferences";
 
 /**
  * 桌面主界面：自绘标题栏 + 左侧会话列表 + 右侧聊天区 + 设置页。
@@ -13,6 +15,12 @@ export default function App() {
   const agent = useAgent();
   const theme = useTheme();
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [dismissed, setDismissed] = useState(onboardingDismissed);
+
+  // 已连接、配置已读取且 core 判断仍缺可用 provider 时，引导首次配置。
+  const showOnboarding =
+    agent.conn === "connected" && agent.configLoaded && agent.needsSetup && !dismissed;
+
   return (
     <div className="flex h-screen flex-col overflow-hidden bg-background text-foreground">
       <TitleBar />
@@ -67,6 +75,19 @@ export default function App() {
           saveMcp={agent.saveMcpServers}
           getSearch={agent.getSearchConfig}
           saveSearch={agent.saveSearchConfig}
+        />
+        <OnboardingDialog
+          open={showOnboarding}
+          saveProfiles={agent.saveProfiles}
+          onComplete={(workspace) => {
+            setOnboardingDismissed(true);
+            setDismissed(true);
+            void agent.createSession(workspace);
+          }}
+          onSkip={() => {
+            setOnboardingDismissed(true);
+            setDismissed(true);
+          }}
         />
       </div>
     </div>

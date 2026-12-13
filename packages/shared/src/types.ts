@@ -221,6 +221,8 @@ export interface ProviderConfig {
   activeName?: string;
   /** 全部已保存的配置档。 */
   profiles?: ProviderProfile[];
+  /** 是否还需要首次配置（没有用户配置档且当前 provider 不可用）。 */
+  needsSetup?: boolean;
 }
 
 /** MCP server 配置（设置页新增/编辑用；stdio / http / sse）。 */

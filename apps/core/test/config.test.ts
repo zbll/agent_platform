@@ -189,6 +189,33 @@ describe("配置文件", () => {
     }
   });
 
+  it("无配置档时 needsSetup=true，保存配置后关闭", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "ap-cfg-"));
+    const cfgPath = join(dir, "config.toml");
+    try {
+      const rt = new AgentRuntime(
+        { ...loadConfig(), provider: "mock", model: "mock-default" },
+        { dbPath: ":memory:", configPath: cfgPath },
+      );
+      try {
+        expect(rt.configInfo().needsSetup).toBe(true);
+        const info = rt.applyProfiles(
+          {
+            profiles: [{ name: "默认配置", provider: "ollama", model: "llama3.1" }],
+            active: "默认配置",
+          },
+          { configPath: cfgPath },
+        );
+        expect(info.needsSetup).toBe(false);
+        expect(info.profiles?.map((p) => p.name)).toEqual(["默认配置"]);
+      } finally {
+        rt.close();
+      }
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
   it("writeConfigFile 带 [search] 往返", async () => {
     const dir = await mkdtemp(join(tmpdir(), "ap-cfg-"));
     const p = join(dir, "config.toml");

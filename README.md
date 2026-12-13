@@ -59,6 +59,18 @@ bun run outputs      # 把已有安装包收集到根目录 outputs/
 > 模型 API key 不再从环境变量读取：在设置页对应配置档填入，以 AES-GCM 密文保存在 `config.toml`。
 > 搜索配置同样在设置页「搜索」中保存（Tavily key 加密落盘）；环境变量优先级更高，适合临时覆盖。
 
+### 数据存放位置
+
+默认都在本机 `~/.agent-platform/`（Windows 为 `C:\Users\<用户>\.agent-platform\`）：
+
+| 文件 | 内容 |
+|---|---|
+| `config.toml` | 当前 provider/model、配置档、MCP 服务、搜索配置；API key 以 `api_key_enc` 密文保存 |
+| `secret.key` | 本地加密主密钥（AES-256-GCM，权限尽量收紧）；删除后已保存的 key 无法解密 |
+| `agent.db` | SQLite：会话索引与 LangGraph checkpoint（消息、工具调用、挂起审批） |
+
+前端偏好（主题、首次引导选择的默认工作区）保存在 WebView 的 localStorage；会话工作区里的文件不会集中复制，文档产出只写在你选择的目录。可用 `AGENT_CONFIG_PATH` / `AGENT_DB_PATH` 改路径。
+
 ### 接入 DeepSeek（OpenAI 兼容端点）
 
 ```bash
