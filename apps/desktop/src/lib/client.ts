@@ -3,6 +3,7 @@ import type {
   McpServerConfig,
   McpServerInfo,
   ModelListResult,
+  PendingAction,
   ProviderConfig,
   ProviderProfile,
   ResumeDecision,
@@ -190,6 +191,16 @@ export class AgentClient {
    */
   getSession(sessionId: string): Promise<unknown> {
     return this.request("session.get", { sessionId });
+  }
+
+  /**
+   * 查询会话当前挂起的审批/澄清（应用重启或切换会话后恢复面板）。
+   *
+   * @param sessionId 会话 id。
+   * @returns 挂起的动作；没有挂起时为 `null`。
+   */
+  getPending(sessionId: string): Promise<PendingAction | null> {
+    return this.request("session.pending", { sessionId }) as Promise<PendingAction | null>;
   }
 
   /**

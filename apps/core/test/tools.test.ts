@@ -1,35 +1,100 @@
 import { describe, expect, it } from "bun:test";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import JSZip from "jszip";
-import { assertPublicUrl, resolveInWorkspace } from "../src/tools/sandbox";
+import { assertPublicUrl, isBlockedIp, resolveInWorkspace } from "../src/tools/sandbox";
 import { getTool, listTools } from "../src/tools/registry";
 // 副作用导入：注册内置工具
 import "../src/tools/registerBuiltins";
 
+// Windows 上创建符号链接可能需要开发者模式；无法创建时跳过相关用例。
+async function trySymlink(target: string, path: string, dir: boolean): Promise<boolean> {
+  try {
+    await symlink(target, path, dir && process.platform === "win32" ? "junction" : dir ? "dir" : "file");
+    return true;
+  } catch (err) {
+    const code = (err as NodeJS.ErrnoException).code;
+    if (code === "EPERM" || code === "EACCES" || code === "UNKNOWN") return false;
+    throw err;
+  }
+}
+
 describe("sandbox 边界", () => {
-  it("拒绝内网/回环/链路本地地址", () => {
-    expect(() => assertPublicUrl("http://127.0.0.1/admin")).toThrow();
-    expect(() => assertPublicUrl("http://localhost:8080")).toThrow();
-    expect(() => assertPublicUrl("http://192.168.1.10/")).toThrow();
-    expect(() => assertPublicUrl("http://10.0.0.5")).toThrow();
-    expect(() => assertPublicUrl("http://169.254.169.254/latest/meta-data/")).toThrow();
-    expect(() => assertPublicUrl("http://[::1]:8080/")).toThrow();
-    expect(() => assertPublicUrl("file:///etc/passwd")).toThrow();
+  it("拒绝内网/回环/链路本地地址", async () => {
+    await expect(assertPublicUrl("http://127.0.0.1/admin")).rejects.toThrow();
+    await expect(assertPublicUrl("http://localhost:8080")).rejects.toThrow();
+    await expect(assertPublicUrl("http://foo.localhost")).rejects.toThrow();
+    await expect(assertPublicUrl("http://192.168.1.10/")).rejects.toThrow();
+    await expect(assertPublicUrl("http://10.0.0.5")).rejects.toThrow();
+    await expect(assertPublicUrl("http://100.64.0.1/")).rejects.toThrow();
+    await expect(assertPublicUrl("http://169.254.169.254/latest/meta-data/")).rejects.toThrow();
+    await expect(assertPublicUrl("http://[::1]:8080/")).rejects.toThrow();
+    await expect(assertPublicUrl("http://[::ffff:127.0.0.1]/")).rejects.toThrow();
+    await expect(assertPublicUrl("file:///etc/passwd")).rejects.toThrow();
   });
 
-  it("允许公网地址", () => {
-    expect(() => assertPublicUrl("https://example.com/path")).not.toThrow();
+  it("允许公网 IP 地址", async () => {
+    await expect(assertPublicUrl("https://93.184.216.34/path")).resolves.toBeUndefined();
+    await expect(assertPublicUrl("http://[2606:4700:4700::1111]/")).resolves.toBeUndefined();
   });
 
-  it("路径解析不允许逃逸工作区", () => {
-    const ws = join(tmpdir(), "ws");
-    expect(resolveInWorkspace(ws, "a.txt")).toBe(join(ws, "a.txt"));
-    expect(resolveInWorkspace(ws, "sub/./b.txt")).toBe(join(ws, "sub", "b.txt"));
-    expect(() => resolveInWorkspace(ws, "../secret.txt")).toThrow();
-    expect(() => resolveInWorkspace(ws, "sub/../../secret.txt")).toThrow();
+  it("IP 保留段判定覆盖 IPv4 / IPv6", () => {
+    expect(isBlockedIp("8.8.8.8")).toBe(false);
+    expect(isBlockedIp("100.64.0.1")).toBe(true);
+    expect(isBlockedIp("192.0.2.1")).toBe(true);
+    expect(isBlockedIp("::1")).toBe(true);
+    expect(isBlockedIp("::ffff:10.0.0.1")).toBe(true);
+    expect(isBlockedIp("fe80::1")).toBe(true);
+    expect(isBlockedIp("fd00::1")).toBe(true);
+    expect(isBlockedIp("2001:db8::1")).toBe(true);
+    expect(isBlockedIp("2606:4700:4700::1111")).toBe(false);
+    expect(isBlockedIp("not-an-ip")).toBe(true);
   });
+
+  it("路径解析不允许逃逸工作区", async () => {
+    const ws = await mkdtemp(join(tmpdir(), "ap-sandbox-"));
+    const realWs = await realpath(ws);
+    try {
+      expect(resolveInWorkspace(ws, "a.txt")).toBe(join(realWs, "a.txt"));
+      expect(resolveInWorkspace(ws, "sub/./b.txt")).toBe(join(realWs, "sub", "b.txt"));
+      expect(() => resolveInWorkspace(ws, "../secret.txt")).toThrow();
+      expect(() => resolveInWorkspace(ws, "sub/../../secret.txt")).toThrow();
+    } finally {
+      await rm(ws, { recursive: true, force: true });
+    }
+  });
+
+  it("拒绝工作区内指向外部的符号链接", async () => {
+    const ws = await mkdtemp(join(tmpdir(), "ap-sandbox-"));
+    const outside = await mkdtemp(join(tmpdir(), "ap-outside-"));
+    const realOutside = await realpath(outside);
+    try {
+      await writeFile(join(outside, "secret.txt"), "secret");
+      if (!(await trySymlink(realOutside, join(ws, "link"), true))) return;
+
+      expect(() => resolveInWorkspace(ws, "link/secret.txt")).toThrow(/超出工作区边界/);
+      expect(() => resolveInWorkspace(ws, "link/new.txt")).toThrow(/超出工作区边界/);
+    } finally {
+      await rm(ws, { recursive: true, force: true });
+      await rm(outside, { recursive: true, force: true });
+    }
+  }, 15_000);
+
+  it("拒绝悬空符号链接，允许指向工作区内的链接", async () => {
+    const ws = await mkdtemp(join(tmpdir(), "ap-sandbox-"));
+    const realWs = await realpath(ws);
+    try {
+      await mkdir(join(ws, "real"));
+      if (!(await trySymlink(join(realWs, "real"), join(ws, "alias"), true))) return;
+      expect(resolveInWorkspace(ws, "alias/a.txt")).toBe(join(realWs, "real", "a.txt"));
+
+      if (!(await trySymlink(join(realWs, "missing.txt"), join(ws, "dangling.txt"), false))) return;
+      expect(() => resolveInWorkspace(ws, "dangling.txt")).toThrow(/符号链接/);
+    } finally {
+      await rm(ws, { recursive: true, force: true });
+    }
+  }, 15_000);
 });
 
 describe("工具注册表", () => {

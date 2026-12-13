@@ -1,6 +1,7 @@
 node_modules/
 dist/
 .tmp/
+outputs/
 test-results/
 playwright-report/
 *.db

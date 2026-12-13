@@ -86,9 +86,23 @@ try {
   const watcher = watchSessions.get(session.id);
   const action = watcher.action;
   if (action) {
+    // 重启/切换会话后的恢复入口：从 checkpoint 查询挂起审批。
+    const pending = await call("session.pending", { sessionId: session.id });
+    if (!pending || pending.kind !== "tool_approval") {
+      throw new Error("session.pending 未返回挂起的工具审批");
+    }
+    const list = await call("session.list", {});
+    if (!list.find((s) => s.id === session.id)?.pending) {
+      throw new Error("session.list 未标注 pending");
+    }
+    console.log("挂起查询: OK", pending.calls?.map((c) => c.name));
+
     console.log("-> 拒绝所有工具调用");
     const res2 = await call("run.resume", { sessionId: session.id, decision: { kind: "tool_approval", allows: [] } });
     console.log("resume 结果:", JSON.stringify(res2));
+    if ((await call("session.pending", { sessionId: session.id })) !== null) {
+      throw new Error("恢复后 session.pending 应为 null");
+    }
   }
 
   const msgs = await call("session.get", { sessionId: session.id });

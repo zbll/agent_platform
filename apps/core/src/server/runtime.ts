@@ -291,6 +291,43 @@ export class AgentRuntime {
   }
 
   /**
+   * 查询会话当前挂起的审批/澄清。
+   *
+   * interrupt 的载荷不写入 state，但会以 pending task 的形式留在 checkpoint；
+   * 应用重启或切换会话后据此恢复审批面板（`session.pending` 的数据源）。
+   *
+   * @param sessionId 会话 id。
+   * @returns 挂起的 {@link PendingAction}；没有挂起时返回 `null`。
+   * @throws 会话不存在时抛错。
+   */
+  async pendingAction(sessionId: string): Promise<PendingAction | null> {
+    this.mustGet(sessionId);
+    const gs = await this.graph.getState({ configurable: { thread_id: sessionId } });
+    for (const task of gs.tasks) {
+      const value = task.interrupts?.[0]?.value;
+      if (value) return value as PendingAction;
+    }
+    return null;
+  }
+
+  /**
+   * 列出全部会话，并标注哪些会话有挂起的审批/澄清。
+   *
+   * 每次调用会逐个读取会话 checkpoint（本地库，成本可接受）；
+   * 侧栏据此在应用重启后仍显示「等待审批」状态。
+   *
+   * @returns 置顶优先、最近活跃倒序的会话列表（`pending` 为 true 表示有挂起）。
+   */
+  async listSessionsWithPending(): Promise<SessionMeta[]> {
+    return Promise.all(
+      this.sessions.list().map(async (meta) => {
+        const action = await this.pendingAction(meta.id).catch(() => null);
+        return action ? { ...meta, pending: true } : meta;
+      }),
+    );
+  }
+
+  /**
    * 当前会话的上下文占用估算（`context.get` 的数据源）。
    *
    * 统计消息、绑定给模型的工具定义与系统提示（当前为空）的 token 占比。
@@ -391,6 +428,10 @@ export class AgentRuntime {
    */
   async invoke(sessionId: string, content: string, emit: Emit): Promise<{ finished: boolean }> {
     const meta = this.mustGet(sessionId);
+    // 挂起中的会话必须先处理审批/回答；否则图会拒绝新的输入并给出晦涩错误。
+    if (await this.pendingAction(sessionId)) {
+      throw new Error("会话正在等待审批/回答，请先处理挂起的操作");
+    }
     meta.lastActiveAt = new Date().toISOString();
     // 首条消息自动成为会话标题（会话列表一眼可辨；仅占位标题时替换）。
     if (meta.title === DEFAULT_SESSION_TITLE) {

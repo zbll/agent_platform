@@ -16,6 +16,8 @@
     "shell": "bun run --cwd apps/desktop dev:shell",
     "shell:portable": "bun run --cwd apps/desktop build:portable",
     "shell:build": "bun run --cwd apps/desktop build:shell",
+    "shell:build:nsis": "bun run --cwd apps/desktop build:shell:nsis",
+    "outputs": "bun run --cwd apps/desktop collect:outputs",
     "test": "bun test",
     "test:coverage": "bun test --coverage",
     "typecheck": "bun run typecheck:core && bun run typecheck:desktop",
