@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import JSZip from "jszip";
@@ -136,6 +136,88 @@ describe("doc_transform", () => {
       expect(text).toContain("# 标题");
       expect(text).toContain("正文");
       expect(text).toContain("- 一");
+    } finally {
+      await rm(ws, { recursive: true, force: true });
+    }
+  });
+
+  it("docx 表格/图片/页眉页脚/页码", async () => {
+    const ws = await mkdtemp(join(tmpdir(), "ap-doc-"));
+    const png = Buffer.from(
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+      "base64",
+    );
+    try {
+      await writeFile(join(ws, "chart.png"), png);
+      const res = (await run(
+        {
+          filename: "rich.docx",
+          title: "季度报告",
+          header: "内部资料",
+          footer: "测试部门",
+          pageNumbers: true,
+          blocks: [
+            {
+              type: "table",
+              caption: "表1 收入",
+              headers: ["项目", "金额"],
+              rows: [
+                ["收入", "100"],
+                ["成本", "60"],
+              ],
+            },
+            { type: "image", path: "chart.png", width: 8, caption: "图1 趋势" },
+          ],
+        },
+        ws,
+      )) as { ok: boolean; format: string };
+
+      expect(res.ok).toBe(true);
+      expect(res.format).toBe("docx");
+      const { buf, zip, documentXml } = await readParts(join(ws, "rich.docx"));
+
+      expect(documentXml).toContain("<w:tbl>");
+      expect(documentXml).toContain("项目");
+      expect(documentXml).toContain("成本");
+      expect(documentXml).toContain("<w:drawing>");
+
+      const headerXml = await zip.file("word/header1.xml")!.async("string");
+      const footerXml = await zip.file("word/footer1.xml")!.async("string");
+      expect(headerXml).toContain("内部资料");
+      expect(footerXml).toContain("测试部门");
+      expect(footerXml).toContain("PAGE");
+      expect(footerXml).toContain("NUMPAGES");
+
+      expect(Object.keys(zip.files).some((name) => name.startsWith("word/media/"))).toBe(true);
+
+      const text = (await mammoth.extractRawText({ buffer: buf })).value;
+      expect(text).toContain("表1 收入");
+      expect(text).toContain("图1 趋势");
+    } finally {
+      await rm(ws, { recursive: true, force: true });
+    }
+  });
+
+  it("表格与图片可写成 Markdown", async () => {
+    const ws = await mkdtemp(join(tmpdir(), "ap-doc-"));
+    try {
+      const res = (await run(
+        {
+          filename: "rich.md",
+          blocks: [
+            { type: "table", headers: ["项目", "金额"], rows: [["收入", "100"]] },
+            { type: "image", path: "chart.png", caption: "趋势" },
+          ],
+        },
+        ws,
+      )) as { ok: boolean; format: string };
+
+      expect(res.ok).toBe(true);
+      const text = await readFile(join(ws, "rich.md"), "utf8");
+      expect(text).toContain("| 项目 | 金额 |");
+      expect(text).toContain("| --- | --- |");
+      expect(text).toContain("| 收入 | 100 |");
+      expect(text).toContain("![趋势](chart.png)");
     } finally {
       await rm(ws, { recursive: true, force: true });
     }

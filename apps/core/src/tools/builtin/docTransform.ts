@@ -1,16 +1,27 @@
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, extname } from "node:path";
 import {
   AlignmentType,
+  BorderStyle,
   Document,
+  Footer,
+  Header,
   HeadingLevel,
+  ImageRun,
   LevelFormat,
   LineRuleType,
-  Packer,
   PageBreak,
+  PageNumber,
+  Packer,
   Paragraph,
+  Table,
+  TableCell,
+  TableRow,
   TextRun,
+  VerticalAlign,
+  WidthType,
 } from "docx";
+import { imageSize } from "image-size";
 import { z } from "zod";
 import { registerTool } from "../registry";
 import { resolveInWorkspace } from "../sandbox";
@@ -64,6 +75,21 @@ const NoteBlockSchema = z.object({
   text: z.string().min(1),
 });
 const PageBreakBlockSchema = z.object({ type: z.literal("pageBreak") });
+const TableBlockSchema = z.object({
+  type: z.literal("table"),
+  caption: z.string().min(1).max(300).optional(),
+  /** 表头；不传则所有行都按数据行处理。 */
+  headers: z.array(z.string()).optional(),
+  rows: z.array(z.array(z.string())).min(1),
+});
+const ImageBlockSchema = z.object({
+  type: z.literal("image"),
+  /** 工作区内的图片路径。 */
+  path: z.string().min(1).max(500),
+  /** 显示宽度（厘米），缺省 14cm；高度按原图比例。 */
+  width: z.number().positive().max(30).optional(),
+  caption: z.string().min(1).max(300).optional(),
+});
 
 const BlockSchema = z.discriminatedUnion("type", [
   HeadingBlockSchema,
@@ -73,6 +99,8 @@ const BlockSchema = z.discriminatedUnion("type", [
   QuoteBlockSchema,
   NoteBlockSchema,
   PageBreakBlockSchema,
+  TableBlockSchema,
+  ImageBlockSchema,
 ]);
 
 const DocTransformSchema = z
@@ -88,6 +116,12 @@ const DocTransformSchema = z
     blocks: z.array(BlockSchema).min(1).max(MAX_BLOCKS).optional(),
     /** 简化输入：Markdown/纯文本；与 blocks 至少提供一个。 */
     content: z.string().min(1).max(MAX_CONTENT).optional(),
+    /** 页眉文字（Word / PDF）。 */
+    header: z.string().min(1).max(300).optional(),
+    /** 页脚文字（Word / PDF）。 */
+    footer: z.string().min(1).max(300).optional(),
+    /** 页脚追加“第 X 页 / 共 Y 页”。 */
+    pageNumbers: z.boolean().optional(),
   })
   .superRefine((value, ctx) => {
     if (!value.content && !value.blocks?.length) {
@@ -175,13 +209,22 @@ function resolveDocument(input: DocTransformInput): {
   title?: string;
   subtitle?: string;
   byline?: string;
+  header?: string;
+  footer?: string;
+  pageNumbers?: boolean;
   blocks: Block[];
 } {
+  const meta = {
+    header: input.header,
+    footer: input.footer,
+    pageNumbers: input.pageNumbers,
+  };
   if (input.blocks?.length) {
     return {
       title: input.title,
       subtitle: input.subtitle,
       byline: input.byline,
+      ...meta,
       blocks: input.blocks,
     };
   }
@@ -195,7 +238,7 @@ function resolveDocument(input: DocTransformInput): {
       blocks.shift();
     }
   }
-  return { title, subtitle: input.subtitle, byline: input.byline, blocks };
+  return { title, subtitle: input.subtitle, byline: input.byline, ...meta, blocks };
 }
 
 function titleParagraph(text: string): Paragraph {
@@ -284,15 +327,174 @@ function pageBreakParagraph(): Paragraph {
   return new Paragraph({ children: [new PageBreak()] });
 }
 
+function captionParagraph(text: string): Paragraph {
+  return new Paragraph({
+    alignment: AlignmentType.CENTER,
+    spacing: { after: 160 },
+    children: [new TextRun({ text, font: fontFor(NOTE_FONT), size: NOTE_SIZE })],
+  });
+}
+
+const IMAGE_TYPES: Record<string, "png" | "jpg" | "gif" | "bmp"> = {
+  ".png": "png",
+  ".jpg": "jpg",
+  ".jpeg": "jpg",
+  ".gif": "gif",
+  ".bmp": "bmp",
+};
+
+/**
+ * 工作区图片 → Word 图片段落 + 可选图注。
+ *
+ * @param workspace 会话工作区。
+ * @param block 图片块。
+ * @returns 图片段落与图注。
+ * @throws 路径越界、格式不支持或无法读取尺寸时抛错。
+ */
+async function imageParagraphs(
+  workspace: string | undefined,
+  block: z.infer<typeof ImageBlockSchema>,
+): Promise<Paragraph[]> {
+  const ext = extname(block.path).toLowerCase();
+  const type = IMAGE_TYPES[ext];
+  if (!type) {
+    throw new Error(`图片格式不支持: ${ext || "无扩展名"}（支持 png/jpg/jpeg/gif/bmp）`);
+  }
+  const target = resolveInWorkspace(workspace, block.path);
+  const data = await readFile(target);
+  const size = imageSize(data);
+  if (!size.width || !size.height) throw new Error(`无法读取图片尺寸: ${block.path}`);
+
+  const maxWidthCm = 16.5;
+  const maxHeightCm = 20;
+  let widthCm = Math.min(block.width ?? 14, maxWidthCm);
+  let heightCm = widthCm * (size.height / size.width);
+  if (heightCm > maxHeightCm) {
+    widthCm *= maxHeightCm / heightCm;
+    heightCm = maxHeightCm;
+  }
+  const toPx = (cm: number) => Math.round(cm * 37.795);
+
+  const paragraphs: Paragraph[] = [
+    new Paragraph({
+      alignment: AlignmentType.CENTER,
+      spacing: { before: 120, after: 80 },
+      children: [
+        new ImageRun({
+          data,
+          type,
+          transformation: { width: toPx(widthCm), height: toPx(heightCm) },
+        }),
+      ],
+    }),
+  ];
+  if (block.caption) paragraphs.push(captionParagraph(block.caption));
+  return paragraphs;
+}
+
+function tableCell(text: string, header: boolean): TableCell {
+  return new TableCell({
+    verticalAlign: VerticalAlign.CENTER,
+    margins: { top: 80, bottom: 80, left: 120, right: 120 },
+    shading: header ? { fill: "F2F2F2" } : undefined,
+    children: [
+      new Paragraph({
+        spacing: { after: 0 },
+        children: [
+          new TextRun({
+            text,
+            font: fontFor(BODY_FONT),
+            size: 21,
+            bold: header,
+          }),
+        ],
+      }),
+    ],
+  });
+}
+
+const TABLE_BORDERS = {
+  top: { style: BorderStyle.SINGLE, size: 4, color: "BFBFBF" },
+  bottom: { style: BorderStyle.SINGLE, size: 4, color: "BFBFBF" },
+  left: { style: BorderStyle.SINGLE, size: 4, color: "BFBFBF" },
+  right: { style: BorderStyle.SINGLE, size: 4, color: "BFBFBF" },
+  insideHorizontal: { style: BorderStyle.SINGLE, size: 4, color: "BFBFBF" },
+  insideVertical: { style: BorderStyle.SINGLE, size: 4, color: "BFBFBF" },
+};
+
+/**
+ * 表格块 → 可选图注 + Word 表格。
+ *
+ * @param block 表格块。
+ * @returns 表格与图注。
+ */
+function tableBlock(block: z.infer<typeof TableBlockSchema>): (Paragraph | Table)[] {
+  const columnCount = Math.max(
+    block.headers?.length ?? 0,
+    ...block.rows.map((row) => row.length),
+    1,
+  );
+  const normalize = (cells: string[]): string[] =>
+    Array.from({ length: columnCount }, (_, index) => cells[index] ?? "");
+
+  const rows: TableRow[] = [];
+  if (block.headers) {
+    rows.push(
+      new TableRow({
+        tableHeader: true,
+        children: normalize(block.headers).map((cell) => tableCell(cell, true)),
+      }),
+    );
+  }
+  for (const row of block.rows) {
+    rows.push(new TableRow({ children: normalize(row).map((cell) => tableCell(cell, false)) }));
+  }
+
+  const table = new Table({
+    width: { size: 100, type: WidthType.PERCENTAGE },
+    borders: TABLE_BORDERS,
+    rows,
+  });
+  return block.caption ? [captionParagraph(block.caption), table] : [table];
+}
+
+function headerParagraph(text: string): Paragraph {
+  return new Paragraph({
+    alignment: AlignmentType.CENTER,
+    children: [new TextRun({ text, font: fontFor(BODY_FONT), size: 18, color: "666666" })],
+  });
+}
+
+function footerParagraph(text?: string, pageNumbers?: boolean): Paragraph | undefined {
+  if (!text && !pageNumbers) return undefined;
+  const children: TextRun[] = [];
+  const small = { font: fontFor(BODY_FONT), size: 18, color: "666666" };
+  if (text) children.push(new TextRun({ text, ...small }));
+  if (text && pageNumbers) children.push(new TextRun({ text: "　", ...small }));
+  if (pageNumbers) {
+    children.push(
+      new TextRun({
+        children: ["第 ", PageNumber.CURRENT, " 页 / 共 ", PageNumber.TOTAL_PAGES, " 页"],
+        ...small,
+      }),
+    );
+  }
+  return new Paragraph({ alignment: AlignmentType.CENTER, children });
+}
+
 /**
  * 生成排版后的 Word 文档。
  *
  * @param input 已校验的工具入参。
+ * @param workspace 会话工作区（读取图片）。
  * @returns docx 文件的 Buffer。
  */
-async function buildDocx(input: DocTransformInput): Promise<Buffer> {
+async function buildDocx(
+  input: DocTransformInput,
+  workspace: string | undefined,
+): Promise<Buffer> {
   const doc = resolveDocument(input);
-  const children: Paragraph[] = [];
+  const children: (Paragraph | Table)[] = [];
   if (doc.title) children.push(titleParagraph(doc.title));
   if (doc.subtitle) children.push(subtitleParagraph(doc.subtitle));
   if (doc.byline) children.push(bylineParagraph(doc.byline));
@@ -320,8 +522,20 @@ async function buildDocx(input: DocTransformInput): Promise<Buffer> {
       case "pageBreak":
         children.push(pageBreakParagraph());
         break;
+      case "table":
+        children.push(...tableBlock(block));
+        break;
+      case "image":
+        children.push(...(await imageParagraphs(workspace, block)));
+        break;
     }
   }
+
+  const header = doc.header
+    ? new Header({ children: [headerParagraph(doc.header)] })
+    : undefined;
+  const footerText = footerParagraph(doc.footer, doc.pageNumbers);
+  const footer = footerText ? new Footer({ children: [footerText] }) : undefined;
 
   const document = new Document({
     styles: {
@@ -398,6 +612,8 @@ async function buildDocx(input: DocTransformInput): Promise<Buffer> {
             },
           },
         },
+        ...(header ? { headers: { default: header } } : {}),
+        ...(footer ? { footers: { default: footer } } : {}),
         children,
       },
     ],
@@ -441,6 +657,31 @@ function blocksToText(input: DocTransformInput, markdown: boolean): string {
       case "quote":
         lines.push(markdown ? `> ${block.text}` : block.text);
         break;
+      case "table": {
+        const columnCount = Math.max(
+          block.headers?.length ?? 0,
+          ...block.rows.map((row) => row.length),
+          1,
+        );
+        const rowText = (cells: string[]): string =>
+          Array.from({ length: columnCount }, (_, index) => cells[index] ?? "").join(
+            markdown ? " | " : "\t",
+          );
+        if (markdown) {
+          lines.push(`| ${rowText(block.headers ?? [])} |`);
+          lines.push(`| ${Array.from({ length: columnCount }, () => "---").join(" | ")} |`);
+          for (const row of block.rows) lines.push(`| ${rowText(row)} |`);
+        } else {
+          if (block.headers) lines.push(rowText(block.headers));
+          for (const row of block.rows) lines.push(rowText(row));
+        }
+        if (block.caption) lines.push(block.caption);
+        break;
+      }
+      case "image":
+        lines.push(markdown ? `![${block.caption ?? ""}](${block.path})` : `[图片] ${block.path}`);
+        if (block.caption) lines.push(block.caption);
+        break;
       case "pageBreak":
         if (markdown) lines.push("---");
         break;
@@ -453,7 +694,7 @@ function blocksToText(input: DocTransformInput, markdown: boolean): string {
 registerTool({
   name: "doc_transform",
   description:
-    "把文档写成工作区文件。Word 推荐结构化输入：filename=.docx，title=文档标题（黑体22pt居中，Heading1），byline=署名（楷体10.5pt居中），blocks=[...]；正文默认宋体12pt、1.5倍行距、首行缩进2字符、两端对齐。blocks 支持 heading(level 1-3)、paragraph、bullets、numbered、quote、note（策划/来源/注脚，楷体10.5pt）、pageBreak。也兼容 content（Markdown 文本）；.md/.txt 等文本格式请用 content。",
+    "把文档写成工作区文件。Word 推荐结构化输入：filename=.docx，title=文档标题（黑体22pt居中，Heading1），byline=署名（楷体10.5pt居中），blocks=[...]；正文默认宋体12pt、1.5倍行距、首行缩进2字符、两端对齐。blocks 支持 heading(level 1-3)、paragraph、bullets、numbered、quote、note（策划/来源/注脚，楷体10.5pt）、pageBreak、table（headers/rows，可选 caption）、image（工作区内路径，可选 width 厘米与 caption）。可用 header/footer 添加页眉页脚，pageNumbers=true 在页脚显示“第 X 页 / 共 Y 页”。也兼容 content（Markdown 文本）；.md/.txt 等文本格式请用 content。",
   schema: DocTransformSchema,
   risk: "medium",
   run: async (rawArgs, ctx) => {
@@ -470,7 +711,7 @@ registerTool({
     await mkdir(dirname(target), { recursive: true });
 
     if (isDocx) {
-      const buf = await buildDocx(input);
+      const buf = await buildDocx(input, ctx.workspace);
       await writeFile(target, buf);
       return { ok: true, path: target, format: "docx", bytes: buf.length };
     }
