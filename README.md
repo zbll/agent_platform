@@ -32,8 +32,9 @@ bun run e2e        # Playwright 端到端（首次先 bun run e2e:install）
 bun run core       # 启动 core WS 服务（默认 127.0.0.1:8765，provider=mock 无需 key）
 bun run desktop    # 启动前端 dev server（http://localhost:5173）
 bun run shell      # 启动 Tauri 桌面壳（需 Rust + MSVC Build Tools；自动编译 sidecar）
-bun run shell:build # 打包安装包（默认 MSI，首次需能访问 GitHub 下载 WiX）
-bun run shell:build:nsis # 可选 NSIS 安装包（需能下载/解压 NSIS）
+bun run shell:portable # 打包便携版（release exe + sidecar）
+bun run shell:build # 打包 MSI 安装包（首次需能访问 GitHub 下载 WiX）
+bun run shell:build:nsis # 打包 NSIS 安装包（需能下载/解压 NSIS）
 bun run outputs      # 把已有安装包收集到根目录 outputs/
 ```
 
@@ -143,9 +144,19 @@ bun script/deepseek-smoke.ts
 ```bash
 bun run shell           # tauri dev：先编译 sidecar，再起 Vite 与 Tauri 窗口
 bun run shell:portable  # 便携版：编译 release exe 并把 sidecar 放到同目录
-bun run shell:build     # 安装包（默认 MSI，需能访问 GitHub 下载 WiX）
-bun run shell:build:nsis # 可选 NSIS 安装包（需能下载/解压 NSIS，受限网络见下方镜像）
+bun run shell:build     # MSI 安装包（需能访问 GitHub 下载 WiX）
+bun run shell:build:nsis # NSIS 安装包（需能下载/解压 NSIS，受限网络见下方镜像）
 ```
+
+发版时三类 Windows x64 产物都要构建并上传到同一个 Release：
+
+```bash
+bun run shell:portable    # 便携版；把 outputs/portable 下两个 exe 打成 agent-platform-<ver>-windows-x64-portable.zip
+bun run shell:build       # MSI
+bun run shell:build:nsis  # NSIS setup.exe
+```
+
+产物统一收集到 `outputs/`。上传前核对文件名版本号，并计算各产物的 SHA256；不要带上一版本残留的安装包。
 
 壳侧流程（`apps/desktop/src-tauri/src/lib.rs`）：生成随机 token → 以 sidecar 拉起
 `agent-core`（`AGENT_WS_TOKEN` 走环境变量、`AGENT_PORT=0` 用系统分配端口）→ 从 sidecar
@@ -157,7 +168,7 @@ sidecar 由 `apps/desktop/script/prepare-sidecar.mjs` 编译并按 `<name>-<targ
 > 首次 `bun run shell:build` 会从 GitHub 下载 WiX 打包工具；受限网络下可能失败。
 > 此时可用 `bunx tauri build --no-bundle` 产出 release exe，再把
 > `src-tauri/binaries/agent-core-<triple>[.exe]` 复制为 exe 同目录的 `agent-core[.exe]`，按便携版运行。
-> 构建可选 NSIS 安装包（`bun run shell:build:nsis`）时还会下载 NSIS；也可让 bundler 走 GitHub 镜像：
+> 构建 NSIS 安装包（`bun run shell:build:nsis`）时还会下载 NSIS；也可让 bundler 走 GitHub 镜像：
 >
 > ```bash
 > TAURI_BUNDLER_TOOLS_GITHUB_MIRROR_TEMPLATE="https://<镜像>/https://github.com/<owner>/<repo>/releases/download/<version>/<asset>" \
@@ -213,8 +224,11 @@ AGENT_WS_TOKEN=your-token ./apps/core/dist/agent-core
 - [x] M4 MCP 服务启用/停用
 - [x] M3 前置：sidecar 单文件编译 + WS 握手 token 鉴权
 - [x] M3 Tauri 2 桌面壳：sidecar 启动 / 临时端口 / token 与 URL 注入 / 退出回收
-- [ ] M3 剩余：干净机器安装包验收（MSI 已产出；NSIS 解压受本机安全软件限制，保留为可选脚本）
-- [ ] M4 剩余：无（MCP http/sse 与 `.mcp.json` 已支持）
+- [x] M4 文档工具（`doc_read` / `doc_transform`）与首次启动引导
+- [x] M4 长会话自动压缩 + `/compact` 手动压缩（压缩记录按触发位置展示）
+- [x] M5 0.2.0 发布：Windows x64 便携版 / MSI / NSIS
+- [ ] M3 剩余：干净机器安装包验收（MSI 与 NSIS 已产出）
+- [ ] M5 剩余：代码签名、自动更新、macOS/Linux 实机验收
 
 ## 反馈与问题
 
