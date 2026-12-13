@@ -9,6 +9,7 @@
 //   import "../tools/registerBuiltins";        // graph.ts 顶部 / 测试里都要显式引
 //   const names = listTools().map(t => t.name); // 才有内容
 import "./builtin/webFetch";
+import "./builtin/webSearch";
 import "./builtin/writeMemo";
 import "./builtin/fileList";
 import "./builtin/fileRead";

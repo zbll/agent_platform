@@ -53,9 +53,12 @@ Configuration is available through environment variables (see `apps/core/src/con
 | `AGENT_CONFIG_PATH` | `~/.agent-platform/config.toml` | Settings file (profiles etc.; API keys are stored encrypted as `api_key_enc`) |
 | `AGENT_HOST` / `AGENT_PORT` | `127.0.0.1` / `8765` | WS listen address; `AGENT_PORT=0` lets the OS choose (used by the shell) |
 | `AGENT_WS_TOKEN` | none | WS handshake token; when set, clients must present it (`?token=` or `x-agent-token`). `/healthz` stays public |
+| `AGENT_SEARCH_PROVIDER` | auto (`tavily` when `TAVILY_API_KEY` is set, otherwise `bing`) | Search source for `web_search`: `bing` / `tavily` |
+| `TAVILY_API_KEY` | none | Optional Tavily search key (used only by `web_search`) |
 
-> API keys are no longer read from environment variables. Fill them in on the settings page; they
-> are stored in `config.toml` as AES-GCM ciphertext.
+> Model API keys are no longer read from environment variables. Fill them in on the settings page;
+> they are stored in `config.toml` as AES-GCM ciphertext. The search key (`TAVILY_API_KEY`) is the
+> exception and is currently environment-only.
 
 ### Using DeepSeek (OpenAI-compatible endpoint)
 
@@ -74,6 +77,13 @@ The same approach works for Doubao, Qwen, and Ollama (`provider=ollama` needs no
 > settings page (gear icon at the bottom of the sidebar). Saving writes
 > `~/.agent-platform/config.toml` (the key is AES-GCM encrypted) and takes effect immediately.
 > Priority: environment variables (provider/model/base_url) > config file > defaults.
+
+### Web search (`web_search`)
+
+`web_search` uses Bing RSS by default and needs no API key. If `TAVILY_API_KEY` is set, it switches
+to Tavily automatically (or set `AGENT_SEARCH_PROVIDER=tavily` explicitly). The tool returns only
+titles, links, and snippets; the model calls `web_fetch` when it needs the full page. Bing RSS is
+fine for local/personal use; use a formal search API such as Tavily for production.
 
 ### Extending tools (MCP, v1 stdio)
 
@@ -176,6 +186,7 @@ bundled runtime or an absolute path.
 - [x] M2 bun:sqlite checkpointer + session index (survives restart)
 - [x] M2 `config.toml` settings (provider saved from the UI takes effect immediately; API key encrypted as `api_key_enc`)
 - [x] M2 MCP v1 (stdio: `[mcp.servers]`, add/edit/enable/disable in the UI, remote tools flattened into the registry; http/sse later)
+- [x] M2 `web_search` (Bing RSS by default, no key; optional Tavily)
 - [x] M3 frontend UI skeleton (sessions / chat stream / tool cards / approval drawer / settings)
 - [x] M4 clarification (`ask_user`, separate ask-node interrupt) + session-level tool exemptions
 - [x] M4 multiple provider profiles + model picker under the composer, populated from the Base URL

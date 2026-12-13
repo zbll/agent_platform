@@ -52,8 +52,11 @@ bun run outputs      # 把已有安装包收集到根目录 outputs/
 | `AGENT_CONFIG_PATH` | `~/.agent-platform/config.toml` | 配置文件（设置页写入 provider/配置档等；API key 加密落盘 `api_key_enc`） |
 | `AGENT_HOST` / `AGENT_PORT` | `127.0.0.1` / `8765` | WS 服务监听地址；`AGENT_PORT=0` 表示由系统分配（桌面壳使用） |
 | `AGENT_WS_TOKEN` | 无 | WS 握手 token；设置后要求客户端带同一 token（`?token=` 或 `x-agent-token` 头），由桌面壳注入。`/healthz` 始终公开 |
+| `AGENT_SEARCH_PROVIDER` | 自动（有 `TAVILY_API_KEY` 时 `tavily`，否则 `bing`） | `web_search` 使用的搜索源：`bing` / `tavily` |
+| `TAVILY_API_KEY` | 无 | Tavily 搜索 key（可选；仅 `web_search` 使用） |
 
-> API key 不再从环境变量读取：在设置页对应配置档填入，以 AES-GCM 密文保存在 `config.toml`。
+> 模型 API key 不再从环境变量读取：在设置页对应配置档填入，以 AES-GCM 密文保存在 `config.toml`。
+> 搜索 key（`TAVILY_API_KEY`）是例外，目前只通过环境变量提供。
 
 ### 接入 DeepSeek（OpenAI 兼容端点）
 
@@ -71,6 +74,12 @@ bun run core
 > 推荐不碰环境变量：在前端**设置页**（侧栏底部齿轮）配置 provider / Base URL 并填入 API Key，
 > 保存后写入 `~/.agent-platform/config.toml`（key 以 AES-GCM 密文存 `api_key_enc`）并即时生效；
 > 优先级 环境变量(provider/model/base_url) > 配置文件 > 默认值。
+
+### 联网搜索（web_search）
+
+`web_search` 默认使用 Bing RSS，无需 API key；如果设置了 `TAVILY_API_KEY`，会自动改用 Tavily
+（也可以显式 `AGENT_SEARCH_PROVIDER=tavily`）。工具只返回标题、链接和摘要，需要全文时模型会继续
+调用 `web_fetch`。默认 Bing RSS 适合本地/个人使用；生产环境建议配置 Tavily 等正式搜索 API。
 
 ### 扩展工具（MCP，v1 stdio）
 
@@ -168,6 +177,7 @@ AGENT_WS_TOKEN=your-token ./apps/core/dist/agent-core
 - [x] M2 bun:sqlite 持久化 checkpointer + 会话索引（跨重启可恢复）
 - [x] M2 配置文件化（config.toml：provider 可经前端设置页保存并即时生效；API key 加密落盘 `api_key_enc`）
 - [x] M2 MCP 集成 v1（stdio：`[mcp.servers]` 配置 + 设置页增删改与启用/停用，远端工具拉平进注册表；http/sse 后续）
+- [x] M2 web_search（Bing RSS 默认，无需 key；Tavily 可选）
 - [x] M3 前端 UI 骨架（会话 / 聊天流 / 工具卡片 / 审批抽屉 / 设置页）
 - [x] M4 澄清（`ask_user`，独立 ask 节点 interrupt）+ 会话级免审批（按工具名）
 - [x] M4 多套 provider 配置档（列表切换）+ 模型名在聊天输入框右下角从 Base URL 动态拉取选择

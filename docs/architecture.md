@@ -202,7 +202,7 @@ graph TB
 
 | 工具 | 风险 | 说明 |
 |------|------|------|
-| `web_search` | 低 | 后端搜索 API 或 provider 内置 web 工具 |
+| `web_search` | 低 | Bing RSS（默认，无需 key）/ Tavily（可选，`TAVILY_API_KEY`） |
 | `web_fetch` | 低 | 抓取文本；**SSRF 防护**：DNS 解析后校验全部 IP、手动跟随重定向并逐跳校验，拒绝内网/回环/私有段地址 |
 | `doc_read` / `doc_extract` | 低 | PDF/Word/Excel/PPT 文本抽取（本地库处理，不上传） |
 | `doc_transform` | 中 | 改写/翻译/汇总 → 产出新文件到工作区 |
@@ -211,9 +211,12 @@ graph TB
 
 含 shell 的通用命令执行**不在 v1**（办公场景风险/收益不值）。
 
-> **实现状态**：`web_fetch`、`write_memo`（= file_write 的最小实现）、`file_list`、`file_read`、
+> **实现状态**：`web_fetch`、`web_search`（Bing RSS 默认，Tavily 可选）、`write_memo`（= file_write 的最小实现）、`file_list`、`file_read`、
 > `doc_read`（pdf/docx/xlsx/pptx 本地解析）、`ask_user`（澄清，由独立 `ask` 节点 interrupt 实现）已实现；
-> `web_search`、`doc_extract`、`doc_transform` 待实现。
+> `doc_extract`、`doc_transform` 待实现。
+>
+> `web_search` 默认使用 Bing RSS；设置 `TAVILY_API_KEY` 后自动使用 Tavily（也可显式 `AGENT_SEARCH_PROVIDER=tavily`）。
+> 工具只返回标题/链接/摘要，全文交给 `web_fetch`（逐跳 SSRF 校验）。
 
 ### 6.2 权限模型
 

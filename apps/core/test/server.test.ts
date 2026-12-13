@@ -66,6 +66,7 @@ describe("WS 握手 token", () => {
       try {
         const tools = (await call(ws, 1, "tools.list", {})) as { name: string }[];
         expect(tools.some((t) => t.name === "web_fetch")).toBe(true);
+        expect(tools.some((t) => t.name === "web_search")).toBe(true);
         const session = (await call(ws, 2, "session.create", {})) as { id: string };
         expect(session.id).toBeTruthy();
       } finally {
