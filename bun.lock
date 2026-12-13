@@ -13,7 +13,7 @@
     },
     "apps/core": {
       "name": "@agent-platform/core",
-      "version": "0.1.0",
+      "version": "0.1.1",
       "dependencies": {
         "@agent-platform/shared": "*",
         "@langchain/anthropic": "^1.6.9",
@@ -38,7 +38,7 @@
     },
     "apps/desktop": {
       "name": "@agent-platform/desktop",
-      "version": "0.1.0",
+      "version": "0.1.1",
       "dependencies": {
         "@agent-platform/shared": "*",
         "@fontsource-variable/geist": "^5.3.1",
@@ -70,7 +70,7 @@
     },
     "packages/shared": {
       "name": "@agent-platform/shared",
-      "version": "0.1.0",
+      "version": "0.1.1",
       "dependencies": {
         "zod": "^3.23.8",
       },

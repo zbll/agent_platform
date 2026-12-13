@@ -14,4 +14,5 @@ import "./builtin/writeMemo";
 import "./builtin/fileList";
 import "./builtin/fileRead";
 import "./builtin/docRead";
+import "./builtin/docTransform";
 import "./builtin/askUser";

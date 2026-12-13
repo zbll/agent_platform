@@ -106,10 +106,12 @@ describe("工具注册表", () => {
     expect(names).toContain("file_list");
     expect(names).toContain("file_read");
     expect(names).toContain("doc_read");
+    expect(names).toContain("doc_transform");
     expect(getTool("write_memo")?.risk).toBe("medium");
     expect(getTool("web_fetch")?.risk).toBe("low");
     expect(getTool("web_search")?.risk).toBe("low");
     expect(getTool("doc_read")?.risk).toBe("low");
+    expect(getTool("doc_transform")?.risk).toBe("medium");
     expect(getTool("file_read")?.risk).toBe("medium");
   });
 });
