@@ -17,7 +17,7 @@ import type {
 } from "@agent-platform/shared";
 
 import { buildGraph, EXEMPT_TOOLS_KEY, TOKEN_SINK_KEY, TOOL_SINK_KEY } from "../agent/graph";
-import { computeContextStats } from "../context";
+import { computeContextStats, contextWindowFor } from "../context";
 import { createChatModel } from "../providers/factory";
 import {
   loadConfig,
@@ -127,7 +127,10 @@ export class AgentRuntime {
   // 用当前 cfg 重建模型与编译图（checkpointer 不变，会话保留）。
   private rebuildGraph(): void {
     const model = createChatModel(this.config.current);
-    this.graph = buildGraph(model, new BunSqliteCheckpointer(this.db));
+    this.graph = buildGraph(model, new BunSqliteCheckpointer(this.db), {
+      // 模型列表返回过真实窗口就用缓存，否则按模型名推断；每次运行读取最新值。
+      getContextWindow: () => this.config.contextWindow() ?? contextWindowFor(this.cfg.model),
+    });
   }
 
   // 关闭数据库连接（测试/退出时调用）。
@@ -229,7 +232,12 @@ export class AgentRuntime {
     this.sessions.upsert(meta);
     await this.graph.updateState(
       { configurable: { thread_id: meta.id } },
-      { messages: kept, context: { workspace: source.workspace } },
+      {
+        messages: kept,
+        context: { workspace: source.workspace },
+        summary: undefined,
+        summaryCount: 0,
+      },
     );
     return meta;
   }
@@ -258,6 +266,8 @@ export class AgentRuntime {
         messages: [new RemoveMessage({ id: REMOVE_ALL_MESSAGES }), ...all.slice(0, from)],
         pendingCalls: undefined,
         approved: undefined,
+        summary: undefined,
+        summaryCount: 0,
       },
     );
   }
@@ -347,17 +357,22 @@ export class AgentRuntime {
     this.mustGet(sessionId);
     const gs = await this.graph.getState({ configurable: { thread_id: sessionId } });
     const messages = (gs.values.messages ?? []) as BaseMessage[];
+    const summary = gs.values.summary as string | undefined;
+    const summaryCount = Number(gs.values.summaryCount ?? 0);
+    // 压缩后模型只看「摘要 + 最近消息」，统计口径保持一致。
+    const effective = messages.slice(Math.max(0, summaryCount));
     // 模型列表若返回过 context_window 就直接用，否则按模型名推断。
     const contextWindow = this.config.contextWindow();
     return computeContextStats({
       sessionId,
       model: this.cfg.model,
-      messages: messages.map(messageText),
+      messages: effective.map(messageText),
       tools: listToolInfo().map((t) => ({
         name: t.name,
         description: t.description,
         parameters: t.parameters,
       })),
+      systemPrompt: summary ? `对话摘要：${summary}` : "",
       contextWindow,
     });
   }

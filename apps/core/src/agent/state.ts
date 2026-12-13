@@ -33,6 +33,12 @@ export const AgentState = Annotation.Root({
   /** 结构化运行日志（工具开始/结束、授权/拒绝标注），追加合并，供前端还原时间线。 */
   meta: Annotation<AgentMeta[]>({ reducer: (a, b) => (a ?? []).concat(b ?? []) }),
 
+  /** 较早对话的摘要；模型只看到摘要 + summaryCount 之后的消息。 */
+  summary: Annotation<string | undefined>({ reducer: (_prev, next) => next }),
+
+  /** 已被摘要覆盖的消息条数（完整消息仍保留在 messages 中供前端回看）。 */
+  summaryCount: Annotation<number>({ reducer: (_prev, next) => next, default: () => 0 }),
+
   /** 会话级上下文（当前仅工作区目录），覆盖语义。 */
   context: Annotation<{ workspace?: string }>({ reducer: (_prev, next) => next }),
 });
