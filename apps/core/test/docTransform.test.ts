@@ -2,6 +2,7 @@ import { describe, expect, it } from "bun:test";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import JSZip from "jszip";
 import mammoth from "mammoth";
 import { getTool } from "../src/tools/registry";
 // 副作用导入：注册内置工具
@@ -46,6 +47,14 @@ describe("doc_transform", () => {
       expect(res.format).toBe("docx");
       const buf = await readFile(join(ws, "report.docx"));
       expect(buf.subarray(0, 2).toString()).toBe("PK");
+
+      const zip = await JSZip.loadAsync(buf);
+      const documentXml = await zip.file("word/document.xml")!.async("string");
+      expect(documentXml).toContain('w:pStyle w:val="Heading1"');
+      const stylesXml = await zip.file("word/styles.xml")!.async("string");
+      expect(stylesXml).toContain('w:styleId="Heading1"');
+      expect(zip.file("word/_rels/document.xml.rels")).toBeTruthy();
+
       const text = (await mammoth.extractRawText({ buffer: buf })).value;
       expect(text).toContain("周报");
       expect(text).toContain("设置页");
