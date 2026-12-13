@@ -391,6 +391,11 @@ export class AgentClient {
 
   private handleMessage(raw: string): void {
     const msg = JSON.parse(raw) as WireMessage & ServerEvent;
+    // 协议校验失败等全局错误没有 id：直接失败全部等待中的请求，避免各自超时。
+    if (msg.id === null && msg.ok === false) {
+      this.failAll(new Error(msg.error ?? "协议错误"));
+      return;
+    }
     if (msg.id !== undefined) {
       const id = Number(msg.id); // 我们发送的 id 恒为自增数字，服务端原样带回
       const waiter = this.pending.get(id);

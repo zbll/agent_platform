@@ -89,4 +89,19 @@ describe("WS 握手 token", () => {
       rt.close();
     }
   });
+
+  it("未知 method 返回原请求 id 的错误，而不是让客户端超时", async () => {
+    const { rt, server, wsBase } = setup();
+    try {
+      const ws = await connect(`${wsBase}?token=${TOKEN}`);
+      try {
+        await expect(call(ws, 7, "no.such.method", {})).rejects.toThrow(/协议校验失败/);
+      } finally {
+        ws.close();
+      }
+    } finally {
+      server.stop(true);
+      rt.close();
+    }
+  });
 });
