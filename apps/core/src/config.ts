@@ -75,11 +75,20 @@ export interface PersistedMcp {
   servers?: Record<string, PersistedMcpServer>;
 }
 
-/** 配置文件顶层结构：`[model]` + `[providers]` + `[mcp]` 段。 */
+/** `[search]` 段：联网搜索配置（Tavily key 以密文保存）。 */
+export interface PersistedSearch {
+  /** 搜索源：`bing`（Bing RSS，无需 key）/ `tavily`。 */
+  provider?: string;
+  /** 加密后的 Tavily key（api_key_enc）。 */
+  api_key_enc?: string;
+}
+
+/** 配置文件顶层结构：`[model]` + `[providers]` + `[mcp]` + `[search]` 段。 */
 export interface PersistedConfig {
   model?: PersistedModel;
   providers?: Record<string, PersistedProfile>;
   mcp?: PersistedMcp;
+  search?: PersistedSearch;
 }
 
 /** 运行时可用的配置档（含 encKey 密文，供 runtime 解密）。 */
@@ -104,7 +113,7 @@ function resolveHome(p: string): string {
 }
 
 /**
- * 读取配置文件（`[model]` + `[providers]` + `[mcp]` 段）。
+ * 读取配置文件（`[model]` + `[providers]` + `[mcp]` + `[search]` 段）。
  *
  * @param path 配置文件路径，支持 `~` 前缀。
  * @returns 解析后的配置；文件不存在时返回空对象。
@@ -167,15 +176,16 @@ export function readProfiles(file: PersistedConfig): {
 }
 
 /**
- * 把当前激活的 provider/model、配置档列表（含密文）与 `[mcp.servers]` 写入配置文件。
+ * 把当前激活的 provider/model、配置档列表（含密文）、`[mcp.servers]` 与 `[search]` 写入配置文件。
  *
- * 明文 key 不在此层出现（调用方已加密为 encKey）。
+ * 明文 key 不在此层出现（调用方已加密为 encKey/api_key_enc）。
  *
  * @param cfg 当前生效的 provider/model/baseUrl。
  * @param path 目标配置文件路径（支持 `~`）。
  * @param mcp MCP 配置；无 server 时不写该段。
  * @param profiles 配置档列表（含密文）。
  * @param active 当前激活档名。
+ * @param search 搜索配置；未配置 provider/key 时不写该段。
  */
 export function writeConfigFile(
   cfg: Pick<AppConfig, "provider" | "model" | "baseUrl">,
@@ -183,6 +193,7 @@ export function writeConfigFile(
   mcp?: PersistedMcp,
   profiles?: StoredProfile[],
   active?: string,
+  search?: PersistedSearch,
 ): void {
   const resolved = resolveHome(path);
   mkdirSync(dirname(resolved), { recursive: true });
@@ -200,6 +211,7 @@ export function writeConfigFile(
     }
   }
   if (mcp && Object.keys(mcp.servers ?? {}).length > 0) doc.mcp = mcp;
+  if (search && (search.provider || search.api_key_enc)) doc.search = search;
   writeFileSync(resolved, stringifyToml(doc), "utf8");
 }
 

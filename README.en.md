@@ -53,12 +53,13 @@ Configuration is available through environment variables (see `apps/core/src/con
 | `AGENT_CONFIG_PATH` | `~/.agent-platform/config.toml` | Settings file (profiles etc.; API keys are stored encrypted as `api_key_enc`) |
 | `AGENT_HOST` / `AGENT_PORT` | `127.0.0.1` / `8765` | WS listen address; `AGENT_PORT=0` lets the OS choose (used by the shell) |
 | `AGENT_WS_TOKEN` | none | WS handshake token; when set, clients must present it (`?token=` or `x-agent-token`). `/healthz` stays public |
-| `AGENT_SEARCH_PROVIDER` | auto (`tavily` when `TAVILY_API_KEY` is set, otherwise `bing`) | Search source for `web_search`: `bing` / `tavily` |
-| `TAVILY_API_KEY` | none | Optional Tavily search key (used only by `web_search`) |
+| `AGENT_SEARCH_PROVIDER` | settings page (auto when unset: `tavily` with a Tavily key, otherwise `bing`) | Overrides the `web_search` source: `bing` / `tavily` |
+| `TAVILY_API_KEY` | settings page | Overrides the Tavily key saved on the settings page (used only by `web_search`) |
 
 > Model API keys are no longer read from environment variables. Fill them in on the settings page;
-> they are stored in `config.toml` as AES-GCM ciphertext. The search key (`TAVILY_API_KEY`) is the
-> exception and is currently environment-only.
+> they are stored in `config.toml` as AES-GCM ciphertext. Search settings are saved on the
+> **Search** tab (the Tavily key is encrypted too); environment variables take precedence for
+> one-off overrides.
 
 ### Using DeepSeek (OpenAI-compatible endpoint)
 
@@ -80,10 +81,11 @@ The same approach works for Doubao, Qwen, and Ollama (`provider=ollama` needs no
 
 ### Web search (`web_search`)
 
-`web_search` uses Bing RSS by default and needs no API key. If `TAVILY_API_KEY` is set, it switches
-to Tavily automatically (or set `AGENT_SEARCH_PROVIDER=tavily` explicitly). The tool returns only
-titles, links, and snippets; the model calls `web_fetch` when it needs the full page. Bing RSS is
-fine for local/personal use; use a formal search API such as Tavily for production.
+`web_search` uses Bing RSS by default and needs no API key. Pick Tavily on the settings page's
+**Search** tab and enter a key to switch (the `TAVILY_API_KEY` / `AGENT_SEARCH_PROVIDER`
+environment variables override it temporarily). The tool returns only titles, links, and snippets;
+the model calls `web_fetch` when it needs the full page. Bing RSS is fine for local/personal use;
+use a formal search API such as Tavily for production.
 
 ### Extending tools (MCP, v1 stdio)
 

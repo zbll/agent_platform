@@ -1,10 +1,12 @@
 import { z } from "zod";
+import { getSearchSettings } from "../../search/settings";
 import { registerTool } from "../registry";
 
 // 内置工具 `web_search`：搜索公开网页，返回标题/链接/摘要。
 //
-// - 默认走 Bing RSS（无需 key）；设置 TAVILY_API_KEY 后自动切 Tavily，
+// - 默认走 Bing RSS（无需 key）；设置页配上 Tavily key 后自动切 Tavily，
 //   也可用 AGENT_SEARCH_PROVIDER=bing|tavily 显式指定。
+// - 环境变量优先于设置页保存的配置。
 // - 只返回轻量结果；全文由模型按 URL 继续调用 `web_fetch`（那里有 SSRF 防护）。
 // - 低风险只读，自动放行。
 
@@ -100,10 +102,17 @@ export function parseBingRss(xml: string, maxResults: number): SearchResult[] {
   return results;
 }
 
+function tavilyKey(): string | undefined {
+  const key = (process.env.TAVILY_API_KEY ?? "").trim() || getSearchSettings().apiKey?.trim();
+  return key || undefined;
+}
+
 function resolveProvider(): string {
-  const explicit = (process.env.AGENT_SEARCH_PROVIDER ?? "").trim().toLowerCase();
+  const explicit =
+    (process.env.AGENT_SEARCH_PROVIDER ?? "").trim().toLowerCase() ||
+    (getSearchSettings().provider ?? "").trim().toLowerCase();
   if (explicit) return explicit;
-  return (process.env.TAVILY_API_KEY ?? "").trim() ? "tavily" : "bing";
+  return tavilyKey() ? "tavily" : "bing";
 }
 
 async function bingSearch(query: string, maxResults: number): Promise<SearchResponse> {
@@ -205,14 +214,14 @@ export async function searchWeb(query: string, maxResults = 5): Promise<SearchRe
   }
   try {
     if (provider === "tavily") {
-      const apiKey = (process.env.TAVILY_API_KEY ?? "").trim();
+      const apiKey = tavilyKey();
       if (!apiKey) {
         return {
           ok: false,
           provider,
           query,
           results: [],
-          error: "未配置 TAVILY_API_KEY；可改用 AGENT_SEARCH_PROVIDER=bing",
+          error: "未配置 Tavily API key（请在设置页填写，或改用 Bing）",
         };
       }
       return await tavilySearch(query, maxResults, apiKey);

@@ -265,6 +265,20 @@ async function handleMessage(
       break;
     }
 
+    case "config.getSearch":
+      respond(ws, { id: req.id, ok: true, result: runtime.searchInfo() });
+      break;
+
+    case "config.saveSearch": {
+      try {
+        const info = runtime.saveSearch(req.params);
+        respond(ws, { id: req.id, ok: true, result: info });
+      } catch (err) {
+        respond(ws, { id: req.id, ok: false, error: err instanceof Error ? err.message : String(err) });
+      }
+      break;
+    }
+
     default: {
       const never: never = req;
       void never;

@@ -190,6 +190,20 @@ export const zRequest = z.discriminatedUnion("method", [
   }),
   z.object({
     id: zId,
+    method: z.literal("config.getSearch"),
+    params: z.object({}).optional(),
+  }),
+  z.object({
+    id: zId,
+    method: z.literal("config.saveSearch"),
+    params: z.object({
+      provider: z.enum(["bing", "tavily"]),
+      /** 明文 Tavily key；留空表示保留已保存的 key。 */
+      apiKey: z.string().optional(),
+    }),
+  }),
+  z.object({
+    id: zId,
     method: z.literal("models.list"),
     params: z.object({
       provider: z.string(),

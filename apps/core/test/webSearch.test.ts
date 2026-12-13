@@ -1,4 +1,5 @@
-import { afterEach, describe, expect, it } from "bun:test";
+import { afterEach, beforeEach, describe, expect, it } from "bun:test";
+import { setSearchSettings } from "../src/search/settings";
 import { getTool } from "../src/tools/registry";
 import { parseBingRss, searchWeb } from "../src/tools/builtin/webSearch";
 
@@ -18,8 +19,13 @@ function setEnv(name: string, value: string | undefined): void {
   else process.env[name] = value;
 }
 
+beforeEach(() => {
+  setSearchSettings({});
+});
+
 afterEach(() => {
   globalThis.fetch = originalFetch;
+  setSearchSettings({});
   setEnv("AGENT_SEARCH_PROVIDER", originalProvider);
   setEnv("TAVILY_API_KEY", originalTavilyKey);
 });
@@ -91,8 +97,42 @@ describe("web_search", () => {
 
     const res = await searchWeb("q", 1);
     expect(res.ok).toBe(false);
-    expect(res.error).toContain("TAVILY_API_KEY");
+    expect(res.error).toContain("Tavily API key");
     expect(called).toBe(false);
+  });
+
+  it("使用设置页保存的 Tavily 配置", async () => {
+    setEnv("AGENT_SEARCH_PROVIDER", undefined);
+    setEnv("TAVILY_API_KEY", undefined);
+    setSearchSettings({ provider: "tavily", apiKey: "tvly-saved" });
+    let captured: RequestInit | undefined;
+    globalThis.fetch = (async (_input: string | URL | Request, init?: RequestInit) => {
+      captured = init;
+      return new Response(
+        JSON.stringify({ results: [{ title: "T", url: "https://example.com/t", content: "S" }] }),
+        { status: 200, headers: { "content-type": "application/json" } },
+      );
+    }) as unknown as typeof fetch;
+
+    const res = await searchWeb("hello", 1);
+    const headers = (captured?.headers ?? {}) as Record<string, string>;
+    expect(headers.authorization).toBe("Bearer tvly-saved");
+    expect(res).toMatchObject({ ok: true, provider: "tavily" });
+  });
+
+  it("环境变量覆盖设置页配置", async () => {
+    setEnv("AGENT_SEARCH_PROVIDER", "bing");
+    setEnv("TAVILY_API_KEY", undefined);
+    setSearchSettings({ provider: "tavily", apiKey: "tvly-saved" });
+    let seen = "";
+    globalThis.fetch = (async (input: string | URL | Request) => {
+      seen = String(input);
+      return new Response(RSS, { status: 200, headers: { "content-type": "text/xml" } });
+    }) as unknown as typeof fetch;
+
+    const res = await searchWeb("q", 1);
+    expect(seen).toContain("bing.com/search");
+    expect(res.provider).toBe("bing");
   });
 
   it("未知 provider 返回错误", async () => {

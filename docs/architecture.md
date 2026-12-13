@@ -202,7 +202,7 @@ graph TB
 
 | 工具 | 风险 | 说明 |
 |------|------|------|
-| `web_search` | 低 | Bing RSS（默认，无需 key）/ Tavily（可选，`TAVILY_API_KEY`） |
+| `web_search` | 低 | Bing RSS（默认，无需 key）/ Tavily（设置页配置 key，可选） |
 | `web_fetch` | 低 | 抓取文本；**SSRF 防护**：DNS 解析后校验全部 IP、手动跟随重定向并逐跳校验，拒绝内网/回环/私有段地址 |
 | `doc_read` / `doc_extract` | 低 | PDF/Word/Excel/PPT 文本抽取（本地库处理，不上传） |
 | `doc_transform` | 中 | 改写/翻译/汇总 → 产出新文件到工作区 |
@@ -215,7 +215,8 @@ graph TB
 > `doc_read`（pdf/docx/xlsx/pptx 本地解析）、`ask_user`（澄清，由独立 `ask` 节点 interrupt 实现）已实现；
 > `doc_extract`、`doc_transform` 待实现。
 >
-> `web_search` 默认使用 Bing RSS；设置 `TAVILY_API_KEY` 后自动使用 Tavily（也可显式 `AGENT_SEARCH_PROVIDER=tavily`）。
+> `web_search` 默认使用 Bing RSS；设置页「搜索」选择 Tavily 并保存 key 后自动使用 Tavily
+> （环境变量 `AGENT_SEARCH_PROVIDER` / `TAVILY_API_KEY` 可临时覆盖）。
 > 工具只返回标题/链接/摘要，全文交给 `web_fetch`（逐跳 SSRF 校验）。
 
 ### 6.2 权限模型
@@ -256,6 +257,8 @@ graph TB
     `[model].active` 指定当前档；设置页（左右分栏）以列表增删改并「设为生效」（`config.saveProfiles`/`config.activate`）。
   - **模型名不在设置页配置**：在聊天输入框右下角从当前档 Base URL 拉取并选择（`models.list` 拉列表，
     `config.saveProfiles` 写回当前档 model 并即时重建图）。
+  - **搜索**：`[search] provider` 记录搜索源；Tavily key 以 AES-GCM 密文存 `api_key_enc`（设置页「搜索」保存，
+    `config.saveSearch`）。环境变量 `AGENT_SEARCH_PROVIDER` / `TAVILY_API_KEY` 优先于配置文件。
   - 旧配置（仅 `[model]`）启动时自动迁移为名为 `default` 的单档；旧 `api_key_env` 若其值形如密钥则加密迁移（`api_key_enc`）。
 - **会话**：`~/.agent-platform/agent.db`（bun:sqlite，会话索引与 checkpoint 同库）。
   - langgraph checkpoint 表：**自实现 `BunSqliteCheckpointer`**（实测官方方案不可用，见 §2.2）。
@@ -287,6 +290,7 @@ graph TB
 | `config.get` / `config.check` | — | 读取当前配置（不回传 key）/ 检查凭据是否就绪 |
 | `config.saveProfiles` | `{ profiles, active, keys? }` | 保存多套 provider 配置档并激活（key 加密落盘） |
 | `config.activate` | `{ name }` | 切换激活的配置档（即时生效） |
+| `config.getSearch` / `config.saveSearch` | — / `{ provider, apiKey? }` | 读取 / 保存搜索源与 Tavily key（加密落盘，key 不回传） |
 | `models.list` | `{ provider, baseUrl?, profileName?, apiKey? }` | 拉取模型名列表与 provider 返回的上下文窗口（`context_window` 等字段）；`apiKey` 用于设置页校验尚未保存的 key，优先于该档已存 key |
 | `mcp.list` / `mcp.set` | — / `{ servers }` | 查询状态 / 替换 `[mcp.servers]` 并重连 |
 

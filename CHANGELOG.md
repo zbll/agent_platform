@@ -8,7 +8,8 @@
 ### Added
 
 - `session.pending` 协议与会话列表 `pending` 标注：应用重启或切换会话后可恢复挂起的审批/澄清，侧栏继续显示「等待审批」。
-- 新增 `web_search` 工具：默认 Bing RSS（无需 key），设置 `TAVILY_API_KEY` 后自动使用 Tavily。
+- 新增 `web_search` 工具：默认 Bing RSS（无需 key），可在设置页「搜索」配置 Tavily；`TAVILY_API_KEY` / `AGENT_SEARCH_PROVIDER` 环境变量可覆盖。
+- 设置页新增「搜索」面板：选择 Bing / Tavily，Tavily key 以 AES-GCM 密文保存到 `config.toml`（`[search]`），不回传明文。
 
 ### Changed
 

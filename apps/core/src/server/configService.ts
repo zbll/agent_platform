@@ -1,12 +1,20 @@
-import type { ModelListResult, ProviderConfig, ProviderProfile } from "@agent-platform/shared";
+import type {
+  ModelListResult,
+  ProviderConfig,
+  ProviderProfile,
+  SearchConfig,
+} from "@agent-platform/shared";
 import {
   writeConfigFile,
   DEFAULT_CONFIG_PATH,
   type AppConfig,
   type PersistedMcp,
+  type PersistedSearch,
 } from "../config";
 import { hasProviderCredentials } from "../providers/factory";
 import { listAvailableModels } from "../providers/models";
+import { setSearchSettings } from "../search/settings";
+import { decryptSecret, encryptSecret } from "../security/crypto";
 import { ModelContextCache } from "./modelContextCache";
 import { ProfileStore, type ProfileInit } from "./profileStore";
 
@@ -15,6 +23,8 @@ export interface ConfigServiceOptions {
   configPath?: string;
   /** 当前 MCP 配置（写回 config.toml 时保持不丢）。 */
   getMcp: () => PersistedMcp;
+  /** 启动时读取的 `[search]` 段（含密文）。 */
+  initSearch?: PersistedSearch;
   /** 配置变更后的回调（runtime 重建图）。 */
   onChanged: () => void;
 }
@@ -29,11 +39,63 @@ export class ConfigService {
   private readonly profiles: ProfileStore;
   private readonly modelContexts = new ModelContextCache();
   private readonly configPath: string;
+  private readonly persistedSearch: PersistedSearch;
+  private searchKey?: string;
 
   constructor(cfg: AppConfig, init: ProfileInit | undefined, private readonly opts: ConfigServiceOptions) {
     this.configPath = opts.configPath ?? DEFAULT_CONFIG_PATH;
     this.profiles = new ProfileStore(cfg, init);
     this.current = { ...cfg, apiKey: this.profiles.activeKey() };
+    this.persistedSearch = { ...(opts.initSearch ?? {}) };
+    if (this.persistedSearch.provider && this.persistedSearch.provider !== "tavily") {
+      this.persistedSearch.provider = "bing";
+    }
+    this.searchKey = decryptKey(this.persistedSearch.api_key_enc);
+    setSearchSettings({ provider: this.searchProvider(), apiKey: this.searchKey });
+  }
+
+  /**
+   * 当前搜索源（非法值回退 bing）。
+   *
+   * @returns `bing` 或 `tavily`。
+   */
+  private searchProvider(): "bing" | "tavily" {
+    return this.persistedSearch.provider === "tavily" ? "tavily" : "bing";
+  }
+
+  /**
+   * 设置页展示用：搜索配置（不含 key 值）。
+   *
+   * @returns 搜索源与是否已保存 Tavily key。
+   */
+  searchInfo(): SearchConfig {
+    return { provider: this.searchProvider(), keySet: Boolean(this.searchKey) };
+  }
+
+  /**
+   * 保存搜索配置：可更新 Tavily key（加密落盘），并让 `web_search` 立即生效。
+   *
+   * @param input provider 与可选明文 key；key 留空表示保留已保存的 key。
+   * @param configPath 可覆盖配置文件路径（测试用）。
+   * @returns 保存后的搜索配置（不含 key）。
+   * @throws provider 非法或 Tavily 缺 key 时抛错。
+   */
+  saveSearch(input: { provider: string; apiKey?: string }, configPath?: string): SearchConfig {
+    if (input.provider !== "bing" && input.provider !== "tavily") {
+      throw new Error(`搜索 provider 非法: ${input.provider}`);
+    }
+    const apiKey = input.apiKey?.trim();
+    if (apiKey) {
+      this.searchKey = apiKey;
+      this.persistedSearch.api_key_enc = encryptSecret(apiKey);
+    }
+    if (input.provider === "tavily" && !this.searchKey) {
+      throw new Error("Tavily 需要 API key");
+    }
+    this.persistedSearch.provider = input.provider;
+    setSearchSettings({ provider: input.provider, apiKey: this.searchKey });
+    this.persist(configPath);
+    return this.searchInfo();
   }
 
   /**
@@ -125,7 +187,7 @@ export class ConfigService {
   }
 
   /**
-   * 把当前配置 + 配置档 + MCP 配置写回配置文件。
+   * 把当前配置 + 配置档 + MCP + 搜索配置写回配置文件。
    *
    * @param configPath 可覆盖配置文件路径（默认用启动时的路径）。
    */
@@ -136,6 +198,16 @@ export class ConfigService {
       this.opts.getMcp(),
       this.profiles.profiles,
       this.profiles.activeName,
+      this.persistedSearch,
     );
+  }
+}
+
+function decryptKey(blob?: string): string | undefined {
+  if (!blob) return undefined;
+  try {
+    return decryptSecret(blob);
+  } catch {
+    return undefined;
   }
 }

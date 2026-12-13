@@ -7,6 +7,7 @@ import type {
   ProviderConfig,
   ProviderProfile,
   ResumeDecision,
+  SearchConfig,
   ServerEvent,
   SessionMeta,
 } from "@agent-platform/shared";
@@ -294,6 +295,26 @@ export class AgentClient {
     keys?: Record<string, string>;
   }): Promise<ProviderConfig> {
     return this.request("config.saveProfiles", input) as Promise<ProviderConfig>;
+  }
+
+  /**
+   * 读取联网搜索配置（不含 key 值）。
+   *
+   * @returns 搜索源与是否已保存 Tavily key。
+   */
+  getSearchConfig(): Promise<SearchConfig> {
+    return this.request("config.getSearch") as Promise<SearchConfig>;
+  }
+
+  /**
+   * 保存联网搜索配置（Tavily key 加密落盘）。
+   *
+   * @param provider 搜索源。
+   * @param apiKey 明文 Tavily key；留空表示保留已保存的 key。
+   * @returns 保存后的搜索配置（不含 key）。
+   */
+  saveSearchConfig(provider: "bing" | "tavily", apiKey?: string): Promise<SearchConfig> {
+    return this.request("config.saveSearch", { provider, apiKey }) as Promise<SearchConfig>;
   }
 
   /**

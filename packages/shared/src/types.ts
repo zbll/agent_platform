@@ -242,6 +242,13 @@ export interface McpServerInfo {
   config?: McpServerConfig;
 }
 
+/** 联网搜索配置（设置页展示/保存；Tavily key 值从不回传）。 */
+export interface SearchConfig {
+  provider: "bing" | "tavily";
+  /** 是否已保存可用的 Tavily key。 */
+  keySet: boolean;
+}
+
 /**
  * 模型列表拉取结果。
  * `contextWindows` 为 provider 在 `/models` 中返回的上下文窗口（按模型 id）；
