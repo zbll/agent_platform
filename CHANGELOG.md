@@ -20,6 +20,10 @@
 - `web_fetch` 先解析 DNS 并校验全部地址，再手动跟随重定向、逐跳重新校验，阻止 302 跳到内网。
 - 挂起审批期间拒绝新的 `run.invoke`，避免图状态冲突。
 
+### Removed
+
+- 移除文档与设置页中的内置 `echo` 示例 MCP；`mcp-echo.mjs` 仅作为集成测试 fixture 保留在 `apps/core/test/fixtures/`。
+
 ### Planned
 
 - MCP http/sse 传输与 `.mcp.json` 沿用（M4 剩余）

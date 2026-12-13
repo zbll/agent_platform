@@ -240,7 +240,7 @@ graph TB
     启动时连接并注册工具（命名 `服务名_工具名`，风险默认 medium），`mcp.list` 查状态、`mcp.set` 应用并重连（设置页可增删改）；
     每个 server 支持 `enabled` 启停（停用的不连接、不注册工具，`mcp.list` 状态为 `disabled`）；HTTP/SSE、`.mcp.json` 沿用待做。
 - 配置位置：用户配置文件 + 项目级 `.mcp.json`（类 Claude Code 的习惯）。
-- v1 先支持 stdio / http(s)；SSE 视 SDK 现状再定。**已验证**：MCP SDK 的 stdio 通道在 bun 上可用（本地 echo server 端到端通过）。
+- v1 先支持 stdio / http(s)；SSE 视 SDK 现状再定。**已验证**：MCP SDK 的 stdio 通道在 bun 上可用（测试 fixture 的最小 stdio server 端到端通过）。
 
 ---
 
@@ -341,7 +341,7 @@ agent_platform/
 |---|----|----|----|
 | 1 | `@langchain/*` provider 包在 bun 上的兼容性 | 中 | OpenAI 兼容（DeepSeek）已验证；anthropic / ollama 待实测 |
 | 2 | 自实现 `BunSqliteCheckpointer` 对齐 langgraph 内部数据结构 | 中 | 已实现，并用 round-trip 集成测试覆盖（`apps/core/test/checkpoint.test.ts`） |
-| 3 | MCP SDK 在 bun 的进程间通道（stdio） | 低 | 已验证：仓库自带 echo server 端到端通过（`apps/core/test/mcp.test.ts`） |
+| 3 | MCP SDK 在 bun 的进程间通道（stdio） | 低 | 已验证：测试 fixture 的最小 stdio server 端到端通过（`apps/core/test/mcp.test.ts`） |
 | 4 | Tauri sidecar + `bun build --compile` 在 macOS 签名/公证 | 低 | 走 Tauri 官方 bundler 流程，机构分发前再做公证，本地调试不受影响 |
 | 5 | 文档解析（docx/xlsx/pdf）依赖纯 JS 库体积与稳定性 | 中 | `doc_read` 已用 unpdf/mammoth/read-excel-file/jszip 全 JS 实现，测试覆盖 txt/docx/xlsx/pptx |
 

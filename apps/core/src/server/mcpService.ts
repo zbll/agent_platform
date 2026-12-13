@@ -39,7 +39,7 @@ export class McpService {
     if (taskRunning) {
       throw new Error("有任务正在运行，请完成或取消后再调整 MCP 服务");
     }
-    this.cfg = { servers };
+    this.cfg = servers;
     this.manager.close();
     const statuses = await this.manager.connectAll(servers);
     this.onToolsChanged();

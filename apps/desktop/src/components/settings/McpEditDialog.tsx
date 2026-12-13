@@ -40,7 +40,7 @@ export function McpEditDialog(props: McpEditDialogProps) {
                 id="mcp-name"
                 value={mcpEdit.draft.name}
                 onChange={(e) => onPatchDraft({ name: e.target.value })}
-                placeholder="如 echo"
+                placeholder="如 filesystem"
               />
             </label>
             <label htmlFor="mcp-command" className="block space-y-1">
@@ -49,7 +49,7 @@ export function McpEditDialog(props: McpEditDialogProps) {
                 id="mcp-command"
                 value={mcpEdit.draft.command}
                 onChange={(e) => onPatchDraft({ command: e.target.value })}
-                placeholder="如 bun"
+                placeholder="如 npx"
               />
             </label>
             <label htmlFor="mcp-args" className="block space-y-1">
@@ -58,7 +58,7 @@ export function McpEditDialog(props: McpEditDialogProps) {
                 id="mcp-args"
                 value={mcpEdit.draft.args}
                 onChange={(e) => onPatchDraft({ args: e.target.value })}
-                placeholder="run --cwd apps/core script/mcp-echo.mjs"
+                placeholder="-y @modelcontextprotocol/server-filesystem C:/path"
               />
             </label>
             <label className="flex items-center gap-2 text-sm">

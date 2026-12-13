@@ -77,20 +77,22 @@ The same approach works for Doubao, Qwen, and Ollama (`provider=ollama` needs no
 
 ### Extending tools (MCP, v1 stdio)
 
-Declare MCP servers in `config.toml`; the core pulls their tools into the registry at startup
-(named `serverName_toolName`, e.g. `echo_echo`; risk defaults to medium, so calls require
-approval). Example (uses the bundled echo server):
+Declare any stdio MCP server in `config.toml`; the core pulls its tools into the registry at
+startup (named `serverName_toolName`; risk defaults to medium, so calls require approval).
+Example (requires Node on the target machine):
 
 ```toml
-[mcp.servers.echo]
+[mcp.servers.filesystem]
 type = "stdio"
-command = "bun"
-args = ["run", "--cwd", "apps/core", "script/mcp-echo.mjs"]
+command = "npx"
+args = ["-y", "@modelcontextprotocol/server-filesystem", "C:/some/dir"]
+enabled = true
 ```
 
-`mcp.list` reports connection status. You can also add/edit/enable/disable servers under
-**Settings → MCP** and click "save and reconnect" (same `config.toml`). `.mcp.json` support and
-http/sse transports are planned for a later version.
+`command` is resolved from PATH. You can also add/edit/enable/disable servers under
+**Settings → MCP** and click "save and reconnect" (same `config.toml`). MCP config is stored
+per user, so a fresh machine starts with no servers. `mcp.list` reports connection status.
+`.mcp.json` support and http/sse transports are planned for a later version.
 
 ### Smoke scripts
 

@@ -5,12 +5,12 @@ import { join } from "node:path";
 import { McpManager } from "../src/mcp/manager";
 import { getTool, listTools } from "../src/tools/registry";
 import { AgentRuntime } from "../src/server/runtime";
-import { loadConfig } from "../src/config";
+import { loadConfig, readConfigFile } from "../src/config";
 // 副作用导入：注册内置工具（保证注册表基态一致）
 import "../src/tools/registerBuiltins";
 
 /** 本地 echo MCP server 脚本（相对本测试文件）。 */
-const ECHO_SCRIPT = join(import.meta.dir, "../script/mcp-echo.mjs");
+const ECHO_SCRIPT = join(import.meta.dir, "fixtures/mcp-echo.mjs");
 
 describe("MCP 集成（stdio）", () => {
   it("连接 echo server：工具注册、调用回显、断开后反注册", async () => {
@@ -76,9 +76,15 @@ describe("MCP 集成（stdio）", () => {
         expect(st[0]).toMatchObject({ name: "echo", status: "connected" });
         expect(getTool("echo_echo")).toBeDefined();
 
+        const saved = readConfigFile(cfgPath);
+        expect(Object.keys(saved.mcp?.servers ?? {})).toEqual(["echo"]);
+        expect(saved.mcp?.servers?.echo?.command).toBe("bun");
+        expect(saved.mcp?.servers?.echo?.args).toEqual([ECHO_SCRIPT]);
+
         await rt.applyMcpConfig({}, { configPath: cfgPath });
         expect(getTool("echo_echo")).toBeUndefined();
         expect(rt.mcpList()).toEqual([]);
+        expect(readConfigFile(cfgPath).mcp?.servers ?? {}).toEqual({});
       } finally {
         rt.close();
       }

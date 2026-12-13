@@ -74,17 +74,18 @@ bun run core
 
 ### 扩展工具（MCP，v1 stdio）
 
-在 `config.toml` 里声明要连接的 MCP server，core 启动时自动拉取其工具进注册表
-（命名 `服务名_工具名`，如 `echo_echo`；风险默认 medium 走审批）。示例（可用仓库自带的 echo server 验证）：
+在 `config.toml` 里声明任意 stdio MCP server，core 启动时自动拉取其工具进注册表
+（命名 `服务名_工具名`，风险默认 medium 走审批）。示例（需要目标机器上已安装 Node）：
 
 ```toml
-[mcp.servers.echo]
+[mcp.servers.filesystem]
 type = "stdio"
-command = "bun"
-args = ["run", "--cwd", "apps/core", "script/mcp-echo.mjs"]
+command = "npx"
+args = ["-y", "@modelcontextprotocol/server-filesystem", "C:/some/dir"]
+enabled = true
 ```
 
-`mcp.list` 可查各 server 连接状态；也可以直接在**设置页**「MCP 服务」区块增删/编辑、启用/停用并「保存 MCP 并重连」（写入同一 `config.toml`）。`.mcp.json` 沿用与 http/sse 传输为后续版本。
+`command` 按 PATH 查找；也可以在**设置页**「MCP 服务」区块增删/编辑、启用/停用并「保存 MCP 并重连」（写入同一 `config.toml`）。MCP 配置按用户保存，新机器默认没有服务。`mcp.list` 可查各 server 连接状态；`.mcp.json` 沿用与 http/sse 传输为后续版本。
 
 ### 冒烟脚本
 
