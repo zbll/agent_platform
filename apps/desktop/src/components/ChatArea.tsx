@@ -1,4 +1,5 @@
 import type { ContextStats, ModelListResult, PendingAction, ProviderProfile } from "@agent-platform/shared";
+import { Loader2 } from "lucide-react";
 import { ApprovalPanel } from "@/components/ApprovalPanel";
 import { AskPanel } from "@/components/AskPanel";
 import { Composer } from "@/components/chat/Composer";
@@ -20,6 +21,8 @@ interface ChatAreaProps {
   error: string | null;
   /** 临时提示（如 `/compact` 结果）。 */
   notice?: string | null;
+  /** 正在生成摘要（`/compact`），期间给出明确反馈。 */
+  compacting?: boolean;
   onSend: (text: string) => void;
   onCancel: () => void;
   onDecide: (allows: string[], always: string[]) => void;
@@ -70,6 +73,7 @@ export function ChatArea(props: ChatAreaProps) {
     running,
     error,
     notice,
+    compacting,
     onSend,
     onCancel,
     onDecide,
@@ -122,12 +126,20 @@ export function ChatArea(props: ChatAreaProps) {
         <div className="border-t border-destructive/30 bg-destructive/10 px-4 py-2 text-xs text-destructive">{error}</div>
       )}
 
-      {notice && (
-        <div className="border-t bg-muted/50 px-4 py-2 text-xs text-muted-foreground">{notice}</div>
+      {compacting ? (
+        <div className="flex items-center gap-2 border-t bg-muted/50 px-4 py-2 text-xs text-muted-foreground">
+          <Loader2 className="size-3 animate-spin" />
+          正在压缩上下文，请稍候…
+        </div>
+      ) : (
+        notice && (
+          <div className="border-t bg-muted/50 px-4 py-2 text-xs text-muted-foreground">{notice}</div>
+        )
       )}
 
       <Composer
         running={running}
+        busy={compacting}
         onSend={onSend}
         onCancel={onCancel}
         footer={

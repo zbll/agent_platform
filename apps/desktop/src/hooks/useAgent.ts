@@ -361,8 +361,10 @@ export function useAgent() {
   const notify = useCallback((text: string) => {
     setNotice(text);
     if (noticeTimer.current) clearTimeout(noticeTimer.current);
-    noticeTimer.current = setTimeout(() => setNotice(null), 5000);
+    noticeTimer.current = setTimeout(() => setNotice(null), 8000);
   }, []);
+  // `/compact` 需要调用模型，期间明确告知用户并阻止重复发送。
+  const [compacting, setCompacting] = useState(false);
   useEffect(
     () => () => {
       if (noticeTimer.current) clearTimeout(noticeTimer.current);
@@ -526,20 +528,31 @@ export function useAgent() {
       const client = clientRef.current;
       const id = state.activeId;
       if (!client || !id) return;
+      if (!client.connected) {
+        dispatch({ type: "error", sessionId: id, error: "core 未连接，请稍后重试" });
+        return;
+      }
       // `/compact` 是本地命令：直接压缩上下文，不发给模型。
       if (content.trim().toLowerCase() === "/compact") {
+        if (compacting) {
+          notify("正在压缩上下文，请稍候");
+          return;
+        }
         if (state.runs[id]?.pendingAction) {
           dispatch({ type: "error", sessionId: id, error: "请先处理当前的审批/回答" });
           return;
         }
         dispatch({ type: "error", sessionId: id, error: null });
+        setCompacting(true);
         try {
           const result = await client.compactSession(id);
           dispatch({ type: "context", context: await client.getContext(id) });
           notify(
             result.summarized > 0
               ? `已压缩 ${result.summarized} 条历史消息，保留最近 ${result.remaining} 条`
-              : "没有可压缩的历史消息",
+              : result.remaining > 0
+                ? `没有可压缩的历史消息，保留最近 ${result.remaining} 条`
+                : "当前会话还没有可压缩的历史消息",
           );
         } catch (err) {
           dispatch({
@@ -547,7 +560,13 @@ export function useAgent() {
             sessionId: id,
             error: err instanceof Error ? err.message : String(err),
           });
+        } finally {
+          setCompacting(false);
         }
+        return;
+      }
+      if (compacting) {
+        notify("正在压缩上下文，请稍候");
         return;
       }
       // 挂起中的会话由审批/澄清面板接管，避免重复发起导致 core 报错。
@@ -573,7 +592,7 @@ export function useAgent() {
         });
       }
     },
-    [state.activeId, state.runs, notify],
+    [state.activeId, state.runs, notify, compacting],
   );
 
   /** 响应审批（core 语义：放行集合之外的调用一律拒绝；`always` 为本会话免审批工具名）。 */
@@ -930,6 +949,7 @@ export function useAgent() {
   return {
     ...state,
     notice,
+    compacting,
     liveItems: activeRun?.liveItems ?? [],
     liveText: activeRun?.liveText ?? "",
     phase: activeRun?.phase ?? null,

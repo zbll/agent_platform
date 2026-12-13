@@ -380,6 +380,10 @@ export class AgentClient {
     timeoutMs: number = AgentClient.REQUEST_TIMEOUT_MS,
   ): Promise<unknown> {
     return new Promise((resolve, reject) => {
+      if (!this.connected) {
+        reject(new Error("core 未连接"));
+        return;
+      }
       const id = ++this.seq;
       const timer =
         timeoutMs > 0

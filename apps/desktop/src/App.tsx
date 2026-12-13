@@ -48,6 +48,7 @@ export default function App() {
           running={agent.running}
           error={agent.error}
           notice={agent.notice}
+          compacting={agent.compacting}
           onSend={(t) => void agent.send(t)}
           onCancel={() => void agent.cancelRun()}
           onDecide={(allows, always) => void agent.decide(allows, always)}
