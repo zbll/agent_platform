@@ -32,7 +32,8 @@ bun run e2e        # Playwright 端到端（首次先 bun run e2e:install）
 bun run core       # 启动 core WS 服务（默认 127.0.0.1:8765，provider=mock 无需 key）
 bun run desktop    # 启动前端 dev server（http://localhost:5173）
 bun run shell      # 启动 Tauri 桌面壳（需 Rust + MSVC Build Tools；自动编译 sidecar）
-bun run shell:build # 打包安装包（首次需能访问 GitHub 下载 WiX/NSIS）
+bun run shell:build # 打包安装包（默认 MSI，首次需能访问 GitHub 下载 WiX）
+bun run shell:build:nsis # 可选 NSIS 安装包（需能下载/解压 NSIS）
 ```
 
 > 桌面壳生成随机 token，并让 sidecar 监听**临时端口**（`AGENT_PORT=0`），再把实际 WS 地址与 token
@@ -102,7 +103,8 @@ bun script/deepseek-smoke.ts
 ```bash
 bun run shell           # tauri dev：先编译 sidecar，再起 Vite 与 Tauri 窗口
 bun run shell:portable  # 便携版：编译 release exe 并把 sidecar 放到同目录
-bun run shell:build     # 安装包（需能访问 GitHub 下载 WiX/NSIS）
+bun run shell:build     # 安装包（默认 MSI，需能访问 GitHub 下载 WiX）
+bun run shell:build:nsis # 可选 NSIS 安装包（需能下载/解压 NSIS，受限网络见下方镜像）
 ```
 
 壳侧流程（`apps/desktop/src-tauri/src/lib.rs`）：生成随机 token → 以 sidecar 拉起
@@ -112,9 +114,26 @@ bun run shell:build     # 安装包（需能访问 GitHub 下载 WiX/NSIS）
 sidecar 由 `apps/desktop/script/prepare-sidecar.mjs` 编译并按 `<name>-<target-triple>`
 复制到 `src-tauri/binaries/`（Tauri 的 externalBin 约定）。
 
-> 首次 `bun run shell:build` 会从 GitHub 下载 WiX/NSIS 打包工具；受限网络下可能失败。
+> 首次 `bun run shell:build` 会从 GitHub 下载 WiX 打包工具；受限网络下可能失败。
 > 此时可用 `bunx tauri build --no-bundle` 产出 release exe，再把
 > `src-tauri/binaries/agent-core-<triple>[.exe]` 复制为 exe 同目录的 `agent-core[.exe]`，按便携版运行。
+> 构建可选 NSIS 安装包（`bun run shell:build:nsis`）时还会下载 NSIS；也可让 bundler 走 GitHub 镜像：
+>
+> ```bash
+> TAURI_BUNDLER_TOOLS_GITHUB_MIRROR_TEMPLATE="https://<镜像>/https://github.com/<owner>/<repo>/releases/download/<version>/<asset>" \
+>   bun run shell:build:nsis
+> # 或只给镜像基址（bundler 会把完整 GitHub 地址拼进 path）
+> TAURI_BUNDLER_TOOLS_GITHUB_MIRROR="https://<镜像>/" bun run shell:build:nsis
+> ```
+>
+> 安装包产物在 `apps/desktop/src-tauri/target/release/bundle/msi/`（NSIS 在 `bundle/nsis/`）。
+> 若 NSIS 解压中断留下残缺缓存（例如被杀软拦截），删除 Tauri 缓存目录下的 `nsis-3.13` 后重试。
+>
+> 安装包验收（干净 Windows，未安装 Bun/Rust）：
+> 1. 运行 MSI 安装包并从开始菜单启动；
+> 2. 新建会话发送「帮我记录今天的工作」，批准后工作区生成 `note.md`；
+> 3. 关窗后任务管理器无残留 `agent-core.exe`；
+> 4. 重启应用并打开该会话，仍挂起的审批应直接弹出审批面板。
 >
 > 同类网络受限时：rustup 可改用 TUNA 等镜像；cargo 遇到 schannel TLS 握手失败可设
 > `CARGO_HTTP_CHECK_REVOKE=false`（或写入 `~/.cargo/config.toml` 的 `[http] check-revoke = false`）。
@@ -152,7 +171,7 @@ AGENT_WS_TOKEN=your-token ./apps/core/dist/agent-core
 - [x] M4 MCP 服务启用/停用
 - [x] M3 前置：sidecar 单文件编译 + WS 握手 token 鉴权
 - [x] M3 Tauri 2 桌面壳：sidecar 启动 / 临时端口 / token 与 URL 注入 / 退出回收
-- [ ] M3 剩余：安装包打包与验收（release + sidecar 已实跑；本机网络无法拉取 WiX/NSIS，安装包待补）
+- [ ] M3 剩余：干净机器安装包验收（MSI 已产出；NSIS 解压受本机安全软件限制，保留为可选脚本）
 - [ ] M4 剩余：MCP http/sse 与 `.mcp.json` 沿用
 
 ## 反馈与问题

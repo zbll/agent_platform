@@ -120,12 +120,22 @@ async function handleMessage(
       break;
 
     case "session.list":
-      respond(ws, { id: req.id, ok: true, result: runtime.listSessions() });
+      respond(ws, { id: req.id, ok: true, result: await runtime.listSessionsWithPending() });
       break;
 
     case "session.get": {
       const { messages } = await runtime.sessionState(req.params.sessionId);
       respond(ws, { id: req.id, ok: true, result: messages });
+      break;
+    }
+
+    case "session.pending": {
+      try {
+        const action = await runtime.pendingAction(req.params.sessionId);
+        respond(ws, { id: req.id, ok: true, result: action });
+      } catch (err) {
+        respond(ws, { id: req.id, ok: false, error: err instanceof Error ? err.message : String(err) });
+      }
       break;
     }
 

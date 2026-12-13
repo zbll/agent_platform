@@ -465,6 +465,14 @@ export function useAgent() {
         } catch {
           // 配置读取失败不影响连接
         }
+        // 重连后同步当前会话的挂起审批（事件流不会重放旧 interrupt）。
+        const active = activeIdRef.current;
+        if (active) {
+          const pending = await client.getPending(active).catch(() => null);
+          if (!cancelled && pending && activeIdRef.current === active) {
+            dispatch({ type: "interrupt", sessionId: active, action: pending });
+          }
+        }
       } catch {
         if (cancelled) return;
         dispatch({ type: "conn", conn: "disconnected" });
@@ -494,6 +502,11 @@ export function useAgent() {
       const client = clientRef.current;
       const id = state.activeId;
       if (!client || !id) return;
+      // 挂起中的会话由审批/澄清面板接管，避免重复发起导致 core 报错。
+      if (state.runs[id]?.pendingAction) {
+        dispatch({ type: "error", sessionId: id, error: "请先处理当前的审批/回答" });
+        return;
+      }
       dispatch({ type: "user", message: { role: "user", content, id: uid(), ts: new Date().toISOString() } });
       dispatch({ type: "running", sessionId: id, running: true });
       dispatch({ type: "phase", sessionId: id, phase: null });
@@ -512,7 +525,7 @@ export function useAgent() {
         });
       }
     },
-    [state.activeId],
+    [state.activeId, state.runs],
   );
 
   /** 响应审批（core 语义：放行集合之外的调用一律拒绝；`always` 为本会话免审批工具名）。 */
@@ -526,6 +539,8 @@ export function useAgent() {
       dispatch({ type: "phase", sessionId: id, phase: null });
       try {
         await client.resume(id, { kind: "tool_approval", allows, always });
+        // 恢复后侧栏的「等待审批」状态需要按最新 checkpoint 刷新。
+        dispatch({ type: "sessions", sessions: await client.listSessions() });
       } catch (err) {
         dispatch({
           type: "error",
@@ -548,6 +563,8 @@ export function useAgent() {
       dispatch({ type: "phase", sessionId: id, phase: null });
       try {
         await client.resume(id, { kind: "ask_user", answer: text });
+        // 恢复后侧栏的「等待审批」状态需要按最新 checkpoint 刷新。
+        dispatch({ type: "sessions", sessions: await client.listSessions() });
       } catch (err) {
         dispatch({
           type: "error",
@@ -597,9 +614,10 @@ export function useAgent() {
       const client = clientRef.current;
       if (!client || id === state.activeId) return;
       try {
-        const [messages, ctx] = await Promise.all([
+        const [messages, ctx, pending] = await Promise.all([
           client.getSession(id),
           client.getContext(id).catch(() => null),
+          client.getPending(id).catch(() => null),
         ]);
         // 先同步 ref，避免随后到达的 done 事件按旧会话拉取消息。
         activeIdRef.current = id;
@@ -609,6 +627,9 @@ export function useAgent() {
           messages: toUiMessages(messages as ChatItem[]),
         });
         dispatch({ type: "context", context: ctx });
+        // 应用重启或切回会话时，从 checkpoint 恢复挂起的审批/澄清。
+        if (pending) dispatch({ type: "interrupt", sessionId: id, action: pending });
+        else dispatch({ type: "clearpending", sessionId: id });
       } catch (err) {
         dispatch({ type: "error", error: err instanceof Error ? err.message : String(err) });
       }
@@ -827,15 +848,18 @@ export function useAgent() {
     [],
   );
 
-  // 侧栏活动状态：运行中优先于等待审批。
+  // 侧栏活动状态：运行中优先于等待审批；重启后从 session.list 的 pending 标注恢复。
   const sessionStatus = useMemo(() => {
     const out: Record<string, SessionActivity> = {};
+    for (const s of state.sessions) {
+      if (s.pending) out[s.id] = "waiting";
+    }
     for (const [id, run] of Object.entries(state.runs)) {
       if (run.running) out[id] = "running";
-      else if (run.pendingAction) out[id] = "waiting";
+      else if (run.pendingAction && !out[id]) out[id] = "waiting";
     }
     return out;
-  }, [state.runs]);
+  }, [state.runs, state.sessions]);
 
   // 当前激活会话的运行态；展示字段全部从它派生，后台会话的状态不会串过来。
   const activeRun = state.activeId ? state.runs[state.activeId] : undefined;

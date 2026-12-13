@@ -109,6 +109,8 @@ export interface SessionMeta {
   contextCount: number;
   /** 是否置顶（置顶会话在列表中优先展示）。 */
   pinned?: boolean;
+  /** 是否有挂起的审批/澄清（`session.list` 实时检查 checkpoint 得出）。 */
+  pending?: boolean;
 }
 
 /**

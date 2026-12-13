@@ -203,7 +203,7 @@ graph TB
 | 工具 | 风险 | 说明 |
 |------|------|------|
 | `web_search` | 低 | 后端搜索 API 或 provider 内置 web 工具 |
-| `web_fetch` | 低 | 抓取文本；**SSRF 防护**：拒绝内网/回环/私有段地址 |
+| `web_fetch` | 低 | 抓取文本；**SSRF 防护**：DNS 解析后校验全部 IP、手动跟随重定向并逐跳校验，拒绝内网/回环/私有段地址 |
 | `doc_read` / `doc_extract` | 低 | PDF/Word/Excel/PPT 文本抽取（本地库处理，不上传） |
 | `doc_transform` | 中 | 改写/翻译/汇总 → 产出新文件到工作区 |
 | `file_read` / `file_write` / `file_list` | 中 | **仅限用户授权的工作区内**，路径解析后必须落在工作区白名单前缀下 |
@@ -224,7 +224,8 @@ graph TB
   - 工作中常用操作（如同一文件频繁追加）支持"本次会话免审批"的会话级放行。
     **已实现**：审批面板可勾选「本会话内该工具不再询问」，运行时按 `sessionId → Set<工具名>`
     记录（进程内内存），后续轮到同名工具由审批节点直接放行、不再挂起（v1 按工具名，非按参数）。
-- 沙箱在工具实现层强制（不是只靠提示词）：路径白名单、网络地址黑名单、超时与大小上限。即使模型被诱导，沙箱也不放行。
+- 沙箱在工具实现层强制（不是只靠提示词）：路径白名单（解析真实路径，拒绝符号链接/junction 逃逸）、网络地址黑名单（DNS 解析后校验，含逐跳重定向）、超时与大小上限。即使模型被诱导，沙箱也不放行。
+  - 已知边界：SSRF 校验与实际请求之间仍存在 DNS rebinding 窗口（Bun fetch 无法固定已校验 IP）；当前作为后续加强项记录。
 
 ### 6.3 工具结果回传
 
@@ -270,6 +271,7 @@ graph TB
 |---|---|---|
 | `session.create` | `{ workspace? }` | 新建会话，返回会话元数据（`id`） |
 | `session.list` / `session.get` | — / `{ sessionId }` | 列出会话元数据 / 取会话消息（`ChatItem[]`） |
+| `session.pending` | `{ sessionId }` | 查询会话挂起的审批/澄清；应用重启或切换会话后据此恢复审批面板 |
 | `session.update` | `{ sessionId, title?, pinned? }` | 重命名 / 置顶 |
 | `session.delete` | `{ sessionId }` | 删除会话（含其 checkpoint） |
 | `session.fork` | `{ sessionId, keep }` | 从某条消息处复制前 `keep` 条消息到新会话，源会话保持不变 |
@@ -351,7 +353,7 @@ agent_platform/
 |---|---|---|
 | **M1 核心 loop（纯 bun，无 UI）** | Provider 抽象 + chat 节点 + react 子图 + 1 个工具（`web_fetch`）+ MemorySaver + 本地 WS 服务与协议 | 命令行 `bun run core` 起服务；用 curl/ws 客户端发消息，能看到 token 流与工具调用；`interrupt` 后可 resume |
 | **M2 可用的 agent** | 真实 provider 接入（`@langchain/openai`/`anthropic`/`ollama`，OpenAI 兼容已用 DeepSeek 验证）；`BunSqliteCheckpointer`（bun:sqlite）+ 会话索引；跨实例/重启恢复测试；配置 TOML 化 + MCP v1（stdio） | 多会话持久化可恢复；审批流程完整；核心单测+图集成测试过 |
-| **M3 桌面壳 + UI** | Tauri 工程搭建；前端会话列表/聊天/工具卡片/审批抽屉；sidecar 打包链路（壳、临时端口、token 注入已完成；安装包验收待做） | 双击 .app 能完成一轮"搜索→汇总→写文件"全流程 |
+| **M3 桌面壳 + UI** | Tauri 工程搭建；前端会话列表/聊天/工具卡片/审批抽屉；sidecar 打包链路（壳、临时端口、token 注入已完成；MSI 安装包已产出，NSIS 为可选脚本，干净机器验收待做） | 双击 .app 能完成一轮"搜索→汇总→写文件"全流程 |
 | **M4 生态扩展** | 多套 provider 配置档 + 模型在聊天右下角选择；MCP 服务启用/停用；AskUser/澄清；会话级免审批（均已实现）；MCP http/sse 与 `.mcp.json` 沿用（待做） | 多档切换 / 模型选择 / 启停可用；`.mcp.json` 待做 |
 | **M5 发布** | 打包、签名（必要时公证）、更新通道、首次引导（配 key/工作区） | 干净机器可安装即用 |
 

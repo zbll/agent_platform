@@ -53,6 +53,11 @@ export const zRequest = z.discriminatedUnion("method", [
   }),
   z.object({
     id: zId,
+    method: z.literal("session.pending"),
+    params: z.object({ sessionId: z.string() }),
+  }),
+  z.object({
+    id: zId,
     method: z.literal("context.get"),
     params: z.object({ sessionId: z.string() }),
   }),

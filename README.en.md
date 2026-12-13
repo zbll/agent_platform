@@ -33,7 +33,7 @@ bun run e2e        # Playwright E2E (run bun run e2e:install first)
 bun run core       # start the core WS service (127.0.0.1:8765, mock provider needs no key)
 bun run desktop    # start the frontend dev server (http://localhost:5173)
 bun run shell      # start the Tauri shell (needs Rust + MSVC Build Tools; builds the sidecar)
-bun run shell:build # build a desktop installer (needs GitHub access for WiX/NSIS)
+bun run shell:build # build a desktop installer (MSI by default; needs GitHub access for WiX)
 ```
 
 > The desktop shell generates a random token and makes the sidecar listen on a **temporary port**
@@ -111,7 +111,8 @@ with Windows 11.
 ```bash
 bun run shell           # tauri dev: build the sidecar, then start Vite and the Tauri window
 bun run shell:portable  # portable build: release exe with the sidecar next to it
-bun run shell:build     # installer (needs GitHub access for WiX/NSIS)
+bun run shell:build     # installer (MSI by default; needs GitHub access for WiX)
+bun run shell:build:nsis # optional NSIS installer (needs NSIS download/extraction; see mirror note below)
 ```
 
 Shell flow (`apps/desktop/src-tauri/src/lib.rs`): generate a random token → spawn `agent-core` as
@@ -121,10 +122,23 @@ address from the sidecar's `[core] ws://host:port` output → inject `window.__A
 sidecar is built by `apps/desktop/script/prepare-sidecar.mjs` and copied to
 `src-tauri/binaries/agent-core-<target-triple>` (Tauri's `externalBin` convention).
 
-> The first `bun run shell:build` downloads WiX/NSIS from GitHub and may fail on restricted
+> The first `bun run shell:build` downloads WiX from GitHub and may fail on restricted
 > networks. In that case use `bunx tauri build --no-bundle` to produce the release exe, then copy
 > `src-tauri/binaries/agent-core-<triple>[.exe]` next to the exe as `agent-core[.exe]` and run it
 > as a portable build.
+> The optional NSIS build (`bun run shell:build:nsis`) also downloads NSIS; it can use a GitHub
+> mirror through `TAURI_BUNDLER_TOOLS_GITHUB_MIRROR_TEMPLATE` or
+> `TAURI_BUNDLER_TOOLS_GITHUB_MIRROR`.
+>
+> Installers are written to `apps/desktop/src-tauri/target/release/bundle/msi/` (and `bundle/nsis/`).
+> If NSIS extraction was interrupted and left a partial cache (e.g. blocked by antivirus), delete
+> the `nsis-3.13` directory under Tauri's cache and retry.
+>
+> Installer acceptance (clean Windows, no Bun/Rust installed):
+> 1. run the MSI and launch the app from the Start menu;
+> 2. send "帮我记录今天的工作", approve, and confirm `note.md` appears in the workspace;
+> 3. close the window and confirm no `agent-core.exe` remains in Task Manager;
+> 4. reopen the app and open that session; a still-pending approval should open its panel.
 >
 > On restricted networks you can also use a rustup mirror (e.g. TUNA) and set
 > `CARGO_HTTP_CHECK_REVOKE=false` if cargo hits a schannel TLS handshake failure.
@@ -163,7 +177,7 @@ bundled runtime or an absolute path.
 - [x] M4 enable/disable MCP servers
 - [x] M3 prerequisite: single-file sidecar build + WS token authentication
 - [x] M3 Tauri 2 shell: sidecar launch / temporary port / token and URL injection / child cleanup
-- [ ] M3 remaining: installer packaging and acceptance (release exe + sidecar run; WiX/NSIS could not be fetched on the dev machine)
+- [ ] M3 remaining: clean-machine installer acceptance (MSI built locally; NSIS extraction is blocked by a local permission issue)
 - [ ] M4 remaining: MCP http/sse and `.mcp.json`
 
 ## Feedback

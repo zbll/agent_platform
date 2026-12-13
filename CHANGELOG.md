@@ -5,6 +5,20 @@
 
 ## [Unreleased]
 
+### Added
+
+- `session.pending` 协议与会话列表 `pending` 标注：应用重启或切换会话后可恢复挂起的审批/澄清，侧栏继续显示「等待审批」。
+
+### Changed
+
+- Windows 安装包默认只产 MSI（避开部分环境 NSIS 解压被安全软件拒绝）；NSIS 保留为 `bun run shell:build:nsis`。
+
+### Fixed
+
+- 工作区路径解析改为按真实路径校验，拒绝指向工作区外的符号链接 / junction 与悬空链接。
+- `web_fetch` 先解析 DNS 并校验全部地址，再手动跟随重定向、逐跳重新校验，阻止 302 跳到内网。
+- 挂起审批期间拒绝新的 `run.invoke`，避免图状态冲突。
+
 ### Planned
 
 - MCP http/sse 传输与 `.mcp.json` 沿用（M4 剩余）
