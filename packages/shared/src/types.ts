@@ -223,12 +223,17 @@ export interface ProviderConfig {
   profiles?: ProviderProfile[];
 }
 
-/** MCP server 配置（设置页新增/编辑用；v1 仅 stdio）。 */
+/** MCP server 配置（设置页新增/编辑用；stdio / http / sse）。 */
 export interface McpServerConfig {
-  type?: "stdio";
-  command: string;
+  type?: "stdio" | "http" | "sse";
+  /** stdio：启动命令。 */
+  command?: string;
   args?: string[];
   env?: Record<string, string>;
+  /** http/sse：服务端 URL。 */
+  url?: string;
+  /** http/sse：请求头。 */
+  headers?: Record<string, string>;
   /** 是否启用；停用的服务不连接、不注册工具（缺省为启用）。 */
   enabled?: boolean;
 }
@@ -240,6 +245,8 @@ export interface McpServerInfo {
   tools: number;
   error?: string;
   config?: McpServerConfig;
+  /** 配置来源：项目级 `.mcp.json` 或用户配置。 */
+  source?: "config" | "project";
 }
 
 /** 联网搜索配置（设置页展示/保存；Tavily key 值从不回传）。 */

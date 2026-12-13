@@ -1,17 +1,23 @@
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { SSEClientTransport } from "@modelcontextprotocol/sdk/client/sse.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
+import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
+import type { Transport } from "@modelcontextprotocol/sdk/shared/transport.js";
 import { z } from "zod";
 import { registerTool, unregisterTool } from "../tools/registry";
 import type { PersistedMcpServer } from "../config";
 
-// MCP 客户端管理器：把配置文件里的 `[mcp.servers]` 逐个连接（v1 仅 stdio），
-// 把各 server 的远端 tool 拉平注册进工具注册表。
+// MCP 客户端管理器：把配置文件里的 `[mcp.servers]` / 项目级 `.mcp.json`
+// 逐个连接（stdio / streamable HTTP / SSE），把各 server 的远端 tool 拉平注册进工具注册表。
 //
 // 设计要点：
 // - 工具命名 `服务名_工具名`，避免与内置工具撞名；参数用宽松 record schema
 //   （schema 详情由远端 server 校验），风险默认 medium（走审批）；
 // - 断开（close）时反注册其全部工具，并把 client 清理掉；
 // - 每个 server 独立连接，单个失败不影响其余。
+
+/** 建立连接的最长等待时间；远端不可达时尽快给出错误。 */
+const CONNECT_TIMEOUT_MS = 30_000;
 
 /** 服务的对外状态（`mcp.list` 的 data；`config` 供设置页回填）。 */
 export interface McpServerStatus {
@@ -20,6 +26,40 @@ export interface McpServerStatus {
   tools: number;
   error?: string;
   config?: PersistedMcpServer;
+  /** 配置来源：项目级 `.mcp.json` 或用户配置。 */
+  source?: "config" | "project";
+}
+
+/**
+ * 按配置创建传输层。
+ *
+ * @param cfg 单个 MCP 服务配置。
+ * @returns SDK 传输实例。
+ * @throws 缺少 command/url 或 URL 非法时抛错。
+ */
+function buildTransport(cfg: PersistedMcpServer): Transport {
+  const type = cfg.type ?? (cfg.url ? "http" : "stdio");
+  if (type === "stdio") {
+    return new StdioClientTransport({
+      command: cfg.command ?? "bun",
+      args: cfg.args,
+      env: cfg.env,
+    });
+  }
+  if (!cfg.url) throw new Error(`${type} 传输缺少 url`);
+  let url: URL;
+  try {
+    url = new URL(cfg.url);
+  } catch {
+    throw new Error(`MCP URL 非法: ${cfg.url}`);
+  }
+  if (url.protocol !== "http:" && url.protocol !== "https:") {
+    throw new Error(`MCP URL 仅支持 http/https: ${cfg.url}`);
+  }
+  const options = cfg.headers ? { requestInit: { headers: cfg.headers } } : undefined;
+  return type === "sse"
+    ? new SSEClientTransport(url, options)
+    : new StreamableHTTPClientTransport(url, options);
 }
 
 export class McpManager {
@@ -110,13 +150,9 @@ export class McpManager {
   }
 
   private async connect(name: string, cfg: PersistedMcpServer): Promise<void> {
-    const transport = new StdioClientTransport({
-      command: cfg.command ?? "bun",
-      args: cfg.args,
-      env: cfg.env,
-    });
+    const transport = buildTransport(cfg);
     const client = new Client({ name: "agent-platform-core", version: "0.1.0" });
-    await client.connect(transport);
+    await client.connect(transport, { timeout: CONNECT_TIMEOUT_MS });
     try {
       const { tools } = await client.listTools();
       for (const t of tools) {

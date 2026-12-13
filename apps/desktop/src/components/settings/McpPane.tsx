@@ -34,6 +34,7 @@ export function McpPane(props: {
               {r.name}
             </span>
             <span className="shrink-0">{statusBadge(r)}</span>
+            {r.source === "project" && <Badge variant="outline">项目</Badge>}
             <div className="flex shrink-0 items-center gap-1">
               <Button size="sm" variant="outline" onClick={() => onToggle(r.key)} disabled={busy}>
                 {r.enabled ? "停用" : "启用"}
@@ -50,8 +51,11 @@ export function McpPane(props: {
               </Button>
             </div>
           </div>
-          <div className="truncate text-[11px] text-muted-foreground" title={`${r.command} ${r.args}`.trim()}>
-            {r.command} {r.args}
+          <div
+            className="truncate text-[11px] text-muted-foreground"
+            title={r.type === "stdio" ? `${r.command} ${r.args}`.trim() : r.url}
+          >
+            {r.type === "stdio" ? `${r.command} ${r.args}`.trim() : `${r.type.toUpperCase()} ${r.url}`}
           </div>
           {r.enabled && r.status === "error" && <p className="text-[11px] text-red-600">{r.error}</p>}
         </div>

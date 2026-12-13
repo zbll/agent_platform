@@ -1,8 +1,16 @@
 import { describe, expect, it } from "bun:test";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { loadConfig, readConfigFile, readProfiles, writeConfigFile } from "../src/config";
+import {
+  loadConfig,
+  mergeMcpServers,
+  parseMcpJson,
+  readConfigFile,
+  readMcpJsonFile,
+  readProfiles,
+  writeConfigFile,
+} from "../src/config";
 import { AgentRuntime } from "../src/server/runtime";
 
 describe("配置文件", () => {
@@ -68,6 +76,114 @@ describe("配置文件", () => {
       );
       const m = readConfigFile(p);
       expect(m.mcp?.servers?.echo?.command).toBe("bun");
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("解析 .mcp.json：类型推断、环境变量展开与 http 字段", () => {
+    const ref = (name: string) => "$" + "{" + name + "}";
+    const servers = parseMcpJson(
+      JSON.stringify({
+        mcpServers: {
+          remote: {
+            url: "https://example.com/mcp",
+            headers: { Authorization: `Bearer ${ref("TOKEN")}` },
+            enabled: false,
+          },
+          legacySse: { type: "sse", url: "https://example.com/sse" },
+          local: {
+            command: ref("BUN"),
+            args: [`${ref("HERE")}/echo.mjs`],
+            env: { TOKEN: ref("TOKEN") },
+          },
+        },
+      }),
+      { TOKEN: "secret", BUN: "bun", HERE: "C:/work" },
+    );
+
+    expect(servers.remote).toMatchObject({
+      type: "http",
+      url: "https://example.com/mcp",
+      headers: { Authorization: "Bearer secret" },
+      enabled: false,
+    });
+    expect(servers.legacySse).toMatchObject({ type: "sse", url: "https://example.com/sse" });
+    expect(servers.local).toMatchObject({
+      type: "stdio",
+      command: "bun",
+      args: ["C:/work/echo.mjs"],
+      env: { TOKEN: "secret" },
+    });
+  });
+
+  it("拒绝不完整或非法的 .mcp.json 服务", () => {
+    expect(() => parseMcpJson(JSON.stringify({ mcpServers: { a: {} } }))).toThrow(
+      /缺少 command 或 url/,
+    );
+    expect(() =>
+      parseMcpJson(JSON.stringify({ mcpServers: { a: { type: "http" } } })),
+    ).toThrow(/缺少 url/);
+    expect(() =>
+      parseMcpJson(JSON.stringify({ mcpServers: { a: { type: "ws", url: "https://x" } } })),
+    ).toThrow(/type 不支持/);
+    expect(() =>
+      parseMcpJson(JSON.stringify({ mcpServers: { a: { url: "file:///x" } } })),
+    ).toThrow(/仅支持 http\/https/);
+    expect(() => parseMcpJson("{")).toThrow(/JSON 解析失败/);
+  });
+
+  it("读取 .mcp.json，同名服务以 config.toml 为准", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "ap-cfg-"));
+    const p = join(dir, ".mcp.json");
+    try {
+      expect(readMcpJsonFile(p)).toEqual({});
+      await writeFile(
+        p,
+        JSON.stringify({
+          mcpServers: {
+            remote: { url: "https://project.example/mcp" },
+            local: { command: "bun", args: ["x.mjs"] },
+          },
+        }),
+        "utf8",
+      );
+      const project = readMcpJsonFile(p);
+      expect(Object.keys(project)).toEqual(["remote", "local"]);
+      const merged = mergeMcpServers(project, {
+        remote: { type: "http", url: "https://config.example/mcp" },
+      });
+      expect(merged.remote.type).toBe("http");
+      expect(merged.remote.url).toBe("https://config.example/mcp");
+      expect(merged.local.command).toBe("bun");
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("writeConfigFile 往返 http MCP 配置", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "ap-cfg-"));
+    const p = join(dir, "config.toml");
+    try {
+      writeConfigFile(
+        { provider: "mock", model: "m" },
+        p,
+        {
+          servers: {
+            remote: {
+              type: "http",
+              url: "https://example.com/mcp",
+              headers: { Authorization: "Bearer x" },
+            },
+          },
+        },
+      );
+      const m = readConfigFile(p);
+      expect(m.mcp?.servers?.remote).toMatchObject({
+        type: "http",
+        url: "https://example.com/mcp",
+        headers: { Authorization: "Bearer x" },
+      });
     } finally {
       await rm(dir, { recursive: true, force: true });
     }

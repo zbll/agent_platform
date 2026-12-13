@@ -11,6 +11,8 @@
 - 新增 `web_search` 工具：默认 Bing RSS（无需 key），可在设置页「搜索」配置 Tavily；`TAVILY_API_KEY` / `AGENT_SEARCH_PROVIDER` 环境变量可覆盖。
 - 设置页新增「搜索」面板：选择 Bing / Tavily，Tavily key 以 AES-GCM 密文保存到 `config.toml`（`[search]`），不回传明文。
 - 新增 `doc_transform` 工具：把改写/翻译/汇总后的文本写成工作区文档；Word 支持结构化排版（标题黑体 22pt 居中、正文宋体 12pt、1.5 倍行距、首行缩进 2 字符、两端对齐），支持表格、图片、页眉页脚与页码，也支持 md/txt，写文件走审批。
+- MCP 支持 streamable HTTP 与 SSE 传输；设置页可选择传输方式并填写 URL / 请求头。
+- 支持项目级 `.mcp.json`（`mcpServers` 映射，`${VAR}` 环境变量展开）；同名服务以 `config.toml` 为准，未修改的项目级服务不会复制进用户配置。
 
 ### Changed
 
@@ -30,7 +32,6 @@
 
 ### Planned
 
-- MCP http/sse 传输与 `.mcp.json` 沿用（M4 剩余）
 - 桌面安装包、代码签名与自动更新（M5）
 - macOS / Linux 桌面壳实机验收
 - anthropic / ollama provider 实测

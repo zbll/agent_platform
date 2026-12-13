@@ -239,12 +239,15 @@ graph TB
 
 ## 7. MCP 集成
 
-- 客户端用 `@modelcontextprotocol/sdk`，按配置连接 MCP server（v1 已实现 stdio；HTTP/SSE 待做），把远端 tools 拉平成本地工具 + 权限策略映射。
-  - **已实现（v1）**：stdio 客户端（`apps/core/src/mcp/manager.ts`），`config.toml` 的 `[mcp.servers]` 配置，
+- 客户端用 `@modelcontextprotocol/sdk`，按配置连接 MCP server（stdio / streamable HTTP / SSE），把远端 tools 拉平成本地工具 + 权限策略映射。
+  - **已实现**：三种传输（`apps/core/src/mcp/manager.ts`），`config.toml` 的 `[mcp.servers]` 配置，
     启动时连接并注册工具（命名 `服务名_工具名`，风险默认 medium），`mcp.list` 查状态、`mcp.set` 应用并重连（设置页可增删改）；
-    每个 server 支持 `enabled` 启停（停用的不连接、不注册工具，`mcp.list` 状态为 `disabled`）；HTTP/SSE、`.mcp.json` 沿用待做。
+    每个 server 支持 `enabled` 启停（停用的不连接、不注册工具，`mcp.list` 状态为 `disabled`）。
+    项目级 `.mcp.json`（`mcpServers` 映射）默认从进程工作目录读取，`AGENT_MCP_JSON` 可覆盖；同名时 `config.toml` 优先，
+    未修改的项目级服务不会复制进用户配置。状态里的 `source` 标明 `config` / `project`。
 - 配置位置：用户配置文件 + 项目级 `.mcp.json`（类 Claude Code 的习惯）。
-- v1 先支持 stdio / http(s)；SSE 视 SDK 现状再定。**已验证**：MCP SDK 的 stdio 通道在 bun 上可用（测试 fixture 的最小 stdio server 端到端通过）。
+- `.mcp.json` 的 `${VAR}` 会按环境变量展开；URL 仅允许 http/https。stdio 的 `env` 与远端 `headers` 目前明文保存在 `config.toml`。
+- **已验证**：MCP SDK 的 stdio / streamable HTTP / SSE 通道在 bun 上均可用（测试 fixture 端到端通过）。
 
 ---
 
@@ -361,7 +364,7 @@ agent_platform/
 | **M1 核心 loop（纯 bun，无 UI）** | Provider 抽象 + chat 节点 + react 子图 + 1 个工具（`web_fetch`）+ MemorySaver + 本地 WS 服务与协议 | 命令行 `bun run core` 起服务；用 curl/ws 客户端发消息，能看到 token 流与工具调用；`interrupt` 后可 resume |
 | **M2 可用的 agent** | 真实 provider 接入（`@langchain/openai`/`anthropic`/`ollama`，OpenAI 兼容已用 DeepSeek 验证）；`BunSqliteCheckpointer`（bun:sqlite）+ 会话索引；跨实例/重启恢复测试；配置 TOML 化 + MCP v1（stdio） | 多会话持久化可恢复；审批流程完整；核心单测+图集成测试过 |
 | **M3 桌面壳 + UI** | Tauri 工程搭建；前端会话列表/聊天/工具卡片/审批抽屉；sidecar 打包链路（壳、临时端口、token 注入已完成；MSI 安装包已产出，NSIS 为可选脚本，干净机器验收待做） | 双击 .app 能完成一轮"搜索→汇总→写文件"全流程 |
-| **M4 生态扩展** | 多套 provider 配置档 + 模型在聊天右下角选择；MCP 服务启用/停用；AskUser/澄清；会话级免审批（均已实现）；MCP http/sse 与 `.mcp.json` 沿用（待做） | 多档切换 / 模型选择 / 启停可用；`.mcp.json` 待做 |
+| **M4 生态扩展** | 多套 provider 配置档 + 模型在聊天右下角选择；MCP 服务启用/停用；AskUser/澄清；会话级免审批；MCP http/sse 与 `.mcp.json` 沿用（均已实现） | 多档切换 / 模型选择 / 启停 / 远端 MCP 可用 |
 | **M5 发布** | 打包、签名（必要时公证）、更新通道、首次引导（配 key/工作区） | 干净机器可安装即用 |
 
 ---
