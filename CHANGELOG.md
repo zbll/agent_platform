@@ -8,6 +8,8 @@
 ### Added
 
 - `session.pending` 协议与会话列表 `pending` 标注：应用重启或切换会话后可恢复挂起的审批/澄清，侧栏继续显示「等待审批」。
+- 新增 `web_search` 工具：默认 Bing RSS（无需 key），可在设置页「搜索」配置 Tavily；`TAVILY_API_KEY` / `AGENT_SEARCH_PROVIDER` 环境变量可覆盖。
+- 设置页新增「搜索」面板：选择 Bing / Tavily，Tavily key 以 AES-GCM 密文保存到 `config.toml`（`[search]`），不回传明文。
 
 ### Changed
 
@@ -19,6 +21,7 @@
 - 工作区路径解析改为按真实路径校验，拒绝指向工作区外的符号链接 / junction 与悬空链接。
 - `web_fetch` 先解析 DNS 并校验全部地址，再手动跟随重定向、逐跳重新校验，阻止 302 跳到内网。
 - 挂起审批期间拒绝新的 `run.invoke`，避免图状态冲突。
+- 未知协议方法返回带原请求 id 的错误，客户端不再等到超时；便于定位前后端版本不一致。
 
 ### Removed
 

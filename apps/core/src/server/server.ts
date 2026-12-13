@@ -93,16 +93,21 @@ async function handleMessage(
 ) {
   const text = typeof raw === "string" ? raw : new TextDecoder().decode(raw as Uint8Array);
   let parsed: ReturnType<typeof zRequest.safeParse>;
+  let value: unknown;
   try {
-    parsed = zRequest.safeParse(JSON.parse(text));
+    value = JSON.parse(text);
+    parsed = zRequest.safeParse(value);
   } catch {
     respond(ws, { id: null, ok: false, error: "非法的 JSON" });
     return;
   }
 
   if (!parsed.success) {
+    // 尽量带回请求 id，否则客户端只能等到超时（旧 core + 新前端时尤其常见）。
+    const rawId = typeof value === "object" && value !== null ? (value as { id?: unknown }).id : undefined;
+    const id = typeof rawId === "number" || typeof rawId === "string" ? rawId : null;
     respond(ws, {
-      id: null,
+      id,
       ok: false,
       error: `协议校验失败: ${parsed.error.issues[0]?.message ?? "?"}`,
     });
@@ -258,6 +263,20 @@ async function handleMessage(
     case "config.saveProfiles": {
       try {
         const info = runtime.applyProfiles(req.params);
+        respond(ws, { id: req.id, ok: true, result: info });
+      } catch (err) {
+        respond(ws, { id: req.id, ok: false, error: err instanceof Error ? err.message : String(err) });
+      }
+      break;
+    }
+
+    case "config.getSearch":
+      respond(ws, { id: req.id, ok: true, result: runtime.searchInfo() });
+      break;
+
+    case "config.saveSearch": {
+      try {
+        const info = runtime.saveSearch(req.params);
         respond(ws, { id: req.id, ok: true, result: info });
       } catch (err) {
         respond(ws, { id: req.id, ok: false, error: err instanceof Error ? err.message : String(err) });

@@ -65,6 +65,8 @@ export default function App() {
           listModels={agent.listModels}
           getMcp={agent.getMcpServers}
           saveMcp={agent.saveMcpServers}
+          getSearch={agent.getSearchConfig}
+          saveSearch={agent.saveSearchConfig}
         />
       </div>
     </div>

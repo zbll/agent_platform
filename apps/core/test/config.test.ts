@@ -73,6 +73,26 @@ describe("配置文件", () => {
     }
   });
 
+  it("writeConfigFile 带 [search] 往返", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "ap-cfg-"));
+    const p = join(dir, "config.toml");
+    try {
+      writeConfigFile(
+        { provider: "mock", model: "m" },
+        p,
+        undefined,
+        undefined,
+        undefined,
+        { provider: "tavily", api_key_enc: "CIPHER" },
+      );
+      const file = readConfigFile(p);
+      expect(file.search?.provider).toBe("tavily");
+      expect(file.search?.api_key_enc).toBe("CIPHER");
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
   it("文件覆盖默认值，env 仍最高优先", () => {
     const file = { model: { provider: "anthropic", model: "claude-x" } };
     const cfg = loadConfig({}, file);

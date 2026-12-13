@@ -150,4 +150,18 @@ describe("WS 协议校验", () => {
     });
     expect(bad.success).toBe(false);
   });
+
+  it("config.getSearch / config.saveSearch 通过；非法 provider 被拒", () => {
+    expect(zRequest.safeParse({ id: 11, method: "config.getSearch" }).success).toBe(true);
+    expect(
+      zRequest.safeParse({
+        id: 12,
+        method: "config.saveSearch",
+        params: { provider: "tavily", apiKey: "tvly-x" },
+      }).success,
+    ).toBe(true);
+    expect(
+      zRequest.safeParse({ id: 13, method: "config.saveSearch", params: { provider: "google" } }).success,
+    ).toBe(false);
+  });
 });

@@ -7,6 +7,7 @@ import type {
   ProviderConfig,
   ProviderProfile,
   ResumeDecision,
+  SearchConfig,
   ServerEvent,
   SessionMeta,
 } from "@agent-platform/shared";
@@ -297,6 +298,26 @@ export class AgentClient {
   }
 
   /**
+   * 读取联网搜索配置（不含 key 值）。
+   *
+   * @returns 搜索源与是否已保存 Tavily key。
+   */
+  getSearchConfig(): Promise<SearchConfig> {
+    return this.request("config.getSearch") as Promise<SearchConfig>;
+  }
+
+  /**
+   * 保存联网搜索配置（Tavily key 加密落盘）。
+   *
+   * @param provider 搜索源。
+   * @param apiKey 明文 Tavily key；留空表示保留已保存的 key。
+   * @returns 保存后的搜索配置（不含 key）。
+   */
+  saveSearchConfig(provider: "bing" | "tavily", apiKey?: string): Promise<SearchConfig> {
+    return this.request("config.saveSearch", { provider, apiKey }) as Promise<SearchConfig>;
+  }
+
+  /**
    * 从 provider 的 Base URL 拉取模型名列表。
    *
    * @param params provider/baseUrl 与凭据来源（明文 key 优先于配置档已存 key）。
@@ -370,6 +391,11 @@ export class AgentClient {
 
   private handleMessage(raw: string): void {
     const msg = JSON.parse(raw) as WireMessage & ServerEvent;
+    // 协议校验失败等全局错误没有 id：直接失败全部等待中的请求，避免各自超时。
+    if (msg.id === null && msg.ok === false) {
+      this.failAll(new Error(msg.error ?? "协议错误"));
+      return;
+    }
     if (msg.id !== undefined) {
       const id = Number(msg.id); // 我们发送的 id 恒为自增数字，服务端原样带回
       const waiter = this.pending.get(id);

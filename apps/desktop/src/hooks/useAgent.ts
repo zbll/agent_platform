@@ -8,6 +8,7 @@ import type {
   PendingAction,
   ProviderConfig,
   ProviderProfile,
+  SearchConfig,
   ServerEvent,
   SessionMeta,
 } from "@agent-platform/shared";
@@ -848,6 +849,21 @@ export function useAgent() {
     [],
   );
 
+  const getSearchConfig = useCallback(async (): Promise<SearchConfig> => {
+    const client = clientRef.current;
+    if (!client) throw new Error("未连接 core");
+    return client.getSearchConfig();
+  }, []);
+
+  const saveSearchConfig = useCallback(
+    async (provider: "bing" | "tavily", apiKey?: string): Promise<SearchConfig> => {
+      const client = clientRef.current;
+      if (!client) throw new Error("未连接 core");
+      return client.saveSearchConfig(provider, apiKey);
+    },
+    [],
+  );
+
   // 侧栏活动状态：运行中优先于等待审批；重启后从 session.list 的 pending 标注恢复。
   const sessionStatus = useMemo(() => {
     const out: Record<string, SessionActivity> = {};
@@ -895,5 +911,7 @@ export function useAgent() {
     saveProfiles,
     getMcpServers,
     saveMcpServers,
+    getSearchConfig,
+    saveSearchConfig,
   };
 }

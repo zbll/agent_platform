@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { Cpu, Palette, Plug } from "lucide-react";
+import { Cpu, Palette, Plug, Search } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -17,9 +17,11 @@ import type {
   ModelListResult,
   ProviderConfig,
   ProviderProfile,
+  SearchConfig,
 } from "@agent-platform/shared";
 import { ModelPane } from "./settings/ModelPane";
 import { McpPane } from "./settings/McpPane";
+import { SearchPane } from "./settings/SearchPane";
 import { ThemePane } from "./settings/ThemePane";
 import { ProfileEditDialog } from "./settings/ProfileEditDialog";
 import { McpEditDialog } from "./settings/McpEditDialog";
@@ -45,21 +47,41 @@ interface SettingsDialogProps {
   }) => Promise<ModelListResult>;
   getMcp: () => Promise<McpServerInfo[]>;
   saveMcp: (servers: Record<string, McpServerConfig>) => Promise<McpServerInfo[]>;
+  getSearch: () => Promise<SearchConfig>;
+  saveSearch: (provider: "bing" | "tavily", apiKey?: string) => Promise<SearchConfig>;
 }
 
 /**
- * 设置页容器：左侧大类（模型 / MCP 服务），右侧内容。
+ * 设置页容器：左侧大类（模型 / 搜索 / MCP 服务 / 外观），右侧内容。
  *
  * 状态与操作在 `useSettings`，具体面板与二级编辑弹窗拆在 `./settings/*`。
  */
 export function SettingsDialog(props: SettingsDialogProps) {
-  const { open, onOpenChange, theme, onThemeChange, getConfig, saveProfiles, listModels, getMcp, saveMcp } = props;
+  const {
+    open,
+    onOpenChange,
+    theme,
+    onThemeChange,
+    getConfig,
+    saveProfiles,
+    listModels,
+    getMcp,
+    saveMcp,
+    getSearch,
+    saveSearch,
+  } = props;
   const {
     tab,
     setTab,
     profiles,
     activeName,
     mcpRows,
+    searchProvider,
+    searchKeySet,
+    searchApiKey,
+    setSearchProvider,
+    setSearchApiKey,
+    saveSearchSettings,
     notice,
     busy,
     profileEdit,
@@ -77,7 +99,7 @@ export function SettingsDialog(props: SettingsDialogProps) {
     patchMcpDraft,
     saveMcpEdit,
     deleteMcpEdit,
-  } = useSettings({ open, getConfig, saveProfiles, getMcp, saveMcp });
+  } = useSettings({ open, getConfig, saveProfiles, getMcp, saveMcp, getSearch, saveSearch });
 
   const navItem = (target: SettingsTab, label: string, icon: ReactNode) => (
     <button
@@ -105,6 +127,7 @@ export function SettingsDialog(props: SettingsDialogProps) {
           <div className="flex min-h-[340px] min-w-0 gap-3">
             <nav className="w-32 shrink-0 space-y-1 border-r pr-2">
               {navItem("model", "模型", <Cpu className="size-3.5" />)}
+              {navItem("search", "搜索", <Search className="size-3.5" />)}
               {navItem("mcp", "MCP 服务", <Plug className="size-3.5" />)}
               {navItem("appearance", "外观", <Palette className="size-3.5" />)}
             </nav>
@@ -128,6 +151,18 @@ export function SettingsDialog(props: SettingsDialogProps) {
                   onToggle={(key) => void toggleMcp(key)}
                   onEdit={openMcpEdit}
                   onAdd={() => openMcpEdit("")}
+                />
+              )}
+
+              {tab === "search" && (
+                <SearchPane
+                  provider={searchProvider}
+                  keySet={searchKeySet}
+                  apiKey={searchApiKey}
+                  busy={busy}
+                  onProviderChange={setSearchProvider}
+                  onApiKeyChange={setSearchApiKey}
+                  onSave={() => void saveSearchSettings()}
                 />
               )}
 

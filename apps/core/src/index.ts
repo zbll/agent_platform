@@ -19,7 +19,7 @@ import { startServer } from "./server/server";
  * ```
  */
 export function main() {
-  // 持久化配置（设置页写入的 config.toml）叠加在环境变量之上；mcp 段用于连接扩展工具。
+  // 持久化配置（设置页写入的 config.toml）叠加在环境变量之上；mcp/search 段用于扩展工具与搜索。
   const cfgPath = process.env.AGENT_CONFIG_PATH ?? DEFAULT_CONFIG_PATH;
   const fileCfg = readConfigFile(cfgPath);
   const cfg = loadConfig(process.env, fileCfg);
@@ -27,6 +27,7 @@ export function main() {
     configPath: cfgPath,
     mcp: fileCfg.mcp,
     profiles: readProfiles(fileCfg),
+    search: fileCfg.search,
   });
   const server = startServer(cfg, runtime);
 

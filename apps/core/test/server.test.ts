@@ -66,6 +66,7 @@ describe("WS 握手 token", () => {
       try {
         const tools = (await call(ws, 1, "tools.list", {})) as { name: string }[];
         expect(tools.some((t) => t.name === "web_fetch")).toBe(true);
+        expect(tools.some((t) => t.name === "web_search")).toBe(true);
         const session = (await call(ws, 2, "session.create", {})) as { id: string };
         expect(session.id).toBeTruthy();
       } finally {
@@ -83,6 +84,21 @@ describe("WS 握手 token", () => {
       const res = await fetch(`${httpBase}/healthz`);
       expect(res.status).toBe(200);
       expect(await res.json()).toEqual({ ok: true });
+    } finally {
+      server.stop(true);
+      rt.close();
+    }
+  });
+
+  it("未知 method 返回原请求 id 的错误，而不是让客户端超时", async () => {
+    const { rt, server, wsBase } = setup();
+    try {
+      const ws = await connect(`${wsBase}?token=${TOKEN}`);
+      try {
+        await expect(call(ws, 7, "no.such.method", {})).rejects.toThrow(/协议校验失败/);
+      } finally {
+        ws.close();
+      }
     } finally {
       server.stop(true);
       rt.close();

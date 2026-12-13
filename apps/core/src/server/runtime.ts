@@ -10,6 +10,7 @@ import type {
   ProviderConfig,
   ProviderProfile,
   ResumeDecision,
+  SearchConfig,
   ServerEvent,
   SessionMeta,
   ToolEventPayload,
@@ -23,6 +24,7 @@ import {
   type AppConfig,
   type PersistedMcp,
   type PersistedMcpServer,
+  type PersistedSearch,
   type StoredProfile,
 } from "../config";
 import { listToolInfo } from "../tools/registry";
@@ -57,6 +59,8 @@ export interface AgentRuntimeOptions {
   mcp?: PersistedMcp;
   /** 已保存的配置档（`config.toml` 的 `[providers]` + `[model].active`，含加密 key）。 */
   profiles?: { profiles: StoredProfile[]; active?: string };
+  /** 搜索配置（`config.toml` 的 `[search]` 段，含加密 key）。 */
+  search?: PersistedSearch;
 }
 
 /** 会话默认标题（首条消息后会被替换为真实内容）。 */
@@ -103,6 +107,7 @@ export class AgentRuntime {
     this.config = new ConfigService(cfg, opts?.profiles, {
       configPath: opts?.configPath,
       getMcp: () => ({ servers: this.mcp.cfg }),
+      initSearch: opts?.search,
       onChanged: () => this.rebuildGraph(),
     });
     this.mcp = new McpService(() => this.rebuildGraph());
@@ -577,6 +582,30 @@ export class AgentRuntime {
    */
   activateProfile(name: string, opts?: { configPath?: string }): ProviderConfig {
     return this.config.activate(name, opts?.configPath);
+  }
+
+  /**
+   * 设置页展示用：搜索配置（不含 key 值）。
+   *
+   * @returns 搜索源与是否已保存 Tavily key。
+   */
+  searchInfo(): SearchConfig {
+    return this.config.searchInfo();
+  }
+
+  /**
+   * 保存搜索配置（Tavily key 加密落盘），立即更新 `web_search`。
+   *
+   * @param input provider 与可选明文 key；key 留空表示保留已保存的 key。
+   * @param opts 可覆盖配置文件路径（测试用）。
+   * @returns 保存后的搜索配置（不含 key）。
+   * @throws provider 非法或 Tavily 缺 key 时抛错。
+   */
+  saveSearch(
+    input: { provider: string; apiKey?: string },
+    opts?: { configPath?: string },
+  ): SearchConfig {
+    return this.config.saveSearch(input, opts?.configPath);
   }
 
   /**

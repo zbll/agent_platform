@@ -4,6 +4,7 @@ import type {
   McpServerInfo,
   ProviderConfig,
   ProviderProfile,
+  SearchConfig,
 } from "@agent-platform/shared";
 import {
   mcpRowFromInfo,
@@ -16,7 +17,7 @@ import {
   type ProfileRow,
 } from "./types";
 
-export type SettingsTab = "model" | "mcp" | "appearance";
+export type SettingsTab = "model" | "search" | "mcp" | "appearance";
 export interface SettingsNotice {
   kind: "ok" | "err";
   text: string;
@@ -32,6 +33,8 @@ interface UseSettingsParams {
   }) => Promise<ProviderConfig>;
   getMcp: () => Promise<McpServerInfo[]>;
   saveMcp: (servers: Record<string, McpServerConfig>) => Promise<McpServerInfo[]>;
+  getSearch: () => Promise<SearchConfig>;
+  saveSearch: (provider: "bing" | "tavily", apiKey?: string) => Promise<SearchConfig>;
 }
 
 /**
@@ -39,22 +42,34 @@ interface UseSettingsParams {
  *
  * 与渲染解耦，`SettingsDialog` 只负责布局与面板组合。
  */
-export function useSettings({ open, getConfig, saveProfiles, getMcp, saveMcp }: UseSettingsParams) {
+export function useSettings({
+  open,
+  getConfig,
+  saveProfiles,
+  getMcp,
+  saveMcp,
+  getSearch,
+  saveSearch,
+}: UseSettingsParams) {
   const [tab, setTab] = useState<SettingsTab>("model");
   const [profiles, setProfiles] = useState<ProfileRow[]>([]);
   const [activeName, setActiveName] = useState<string | null>(null);
   const [mcpRows, setMcpRows] = useState<McpRow[]>([]);
+  const [searchProvider, setSearchProvider] = useState<"bing" | "tavily">("bing");
+  const [searchKeySet, setSearchKeySet] = useState(false);
+  const [searchApiKey, setSearchApiKey] = useState("");
   const [notice, setNotice] = useState<SettingsNotice | null>(null);
   const [busy, setBusy] = useState(false);
   const [profileEdit, setProfileEdit] = useState<ProfileEditState | null>(null);
   const [mcpEdit, setMcpEdit] = useState<McpEditState | null>(null);
 
-  // 打开时载入配置档与 MCP 服务。
+  // 打开时载入配置档、MCP 服务与搜索配置。
   useEffect(() => {
     if (!open) return;
     let alive = true;
     setNotice(null);
     setTab("model");
+    setSearchApiKey("");
     getConfig()
       .then((c) => {
         if (!alive) return;
@@ -76,6 +91,13 @@ export function useSettings({ open, getConfig, saveProfiles, getMcp, saveMcp }: 
       .catch((e) => alive && setNotice({ kind: "err", text: (e as Error).message }));
     getMcp()
       .then((list) => alive && setMcpRows(list.map(mcpRowFromInfo)))
+      .catch((e) => alive && setNotice({ kind: "err", text: (e as Error).message }));
+    getSearch()
+      .then((s) => {
+        if (!alive) return;
+        setSearchProvider(s.provider);
+        setSearchKeySet(s.keySet);
+      })
       .catch((e) => alive && setNotice({ kind: "err", text: (e as Error).message }));
     return () => {
       alive = false;
@@ -269,12 +291,41 @@ export function useSettings({ open, getConfig, saveProfiles, getMcp, saveMcp }: 
     }
   };
 
+  /* ---------------- 搜索 ---------------- */
+
+  const saveSearchSettings = async () => {
+    const apiKey = searchApiKey.trim();
+    if (searchProvider === "tavily" && !searchKeySet && !apiKey) {
+      setNotice({ kind: "err", text: "Tavily 需要 API key" });
+      return;
+    }
+    setBusy(true);
+    setNotice(null);
+    try {
+      const s = await saveSearch(searchProvider, apiKey || undefined);
+      setSearchProvider(s.provider);
+      setSearchKeySet(s.keySet);
+      setSearchApiKey("");
+      setNotice({ kind: "ok", text: "搜索设置已保存" });
+    } catch (e) {
+      setNotice({ kind: "err", text: (e as Error).message });
+    } finally {
+      setBusy(false);
+    }
+  };
+
   return {
     tab,
     setTab,
     profiles,
     activeName,
     mcpRows,
+    searchProvider,
+    searchKeySet,
+    searchApiKey,
+    setSearchProvider,
+    setSearchApiKey,
+    saveSearchSettings,
     notice,
     busy,
     profileEdit,

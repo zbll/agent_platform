@@ -101,12 +101,14 @@ describe("工具注册表", () => {
   it("内置工具已注册", () => {
     const names = listTools().map((t) => t.name).sort();
     expect(names).toContain("web_fetch");
+    expect(names).toContain("web_search");
     expect(names).toContain("write_memo");
     expect(names).toContain("file_list");
     expect(names).toContain("file_read");
     expect(names).toContain("doc_read");
     expect(getTool("write_memo")?.risk).toBe("medium");
     expect(getTool("web_fetch")?.risk).toBe("low");
+    expect(getTool("web_search")?.risk).toBe("low");
     expect(getTool("doc_read")?.risk).toBe("low");
     expect(getTool("file_read")?.risk).toBe("medium");
   });
