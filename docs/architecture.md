@@ -205,14 +205,14 @@ graph TB
 | `web_search` | 低 | Bing RSS（默认，无需 key）/ Tavily（设置页配置 key，可选） |
 | `web_fetch` | 低 | 抓取文本；**SSRF 防护**：DNS 解析后校验全部 IP、手动跟随重定向并逐跳校验，拒绝内网/回环/私有段地址 |
 | `doc_read` / `doc_extract` | 低 | PDF/Word/Excel/PPT 文本抽取（本地库处理，不上传） |
-| `doc_transform` | 中 | 改写/翻译/汇总 → 产出新文件到工作区（md / txt / docx） |
+| `doc_transform` | 中 | 改写/翻译/汇总 → 产出新文件到工作区（Word 结构化排版：标题/署名/正文/小节/列表/注脚；也支持 md/txt） |
 | `file_read` / `file_write` / `file_list` | 中 | **仅限用户授权的工作区内**，路径解析后必须落在工作区白名单前缀下 |
 | `ask_user` | 低 | 请求澄清/确认，走同一 interrupt 通道 |
 
 含 shell 的通用命令执行**不在 v1**（办公场景风险/收益不值）。
 
 > **实现状态**：`web_fetch`、`web_search`（Bing RSS 默认，Tavily 可选）、`write_memo`（= file_write 的最小实现）、`file_list`、`file_read`、
-> `doc_read`（pdf/docx/xlsx/pptx 本地解析）、`doc_transform`（改写/翻译/汇总后写成 md/txt/docx）、`ask_user`（澄清，由独立 `ask` 节点 interrupt 实现）已实现；
+> `doc_read`（pdf/docx/xlsx/pptx 本地解析）、`doc_transform`（结构化 Word 排版，也支持 md/txt）、`ask_user`（澄清，由独立 `ask` 节点 interrupt 实现）已实现；
 > `doc_extract` 待实现。
 >
 > `web_search` 默认使用 Bing RSS；设置页「搜索」选择 Tavily 并保存 key 后自动使用 Tavily

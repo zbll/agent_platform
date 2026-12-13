@@ -8,6 +8,14 @@ import { getTool } from "../src/tools/registry";
 // 副作用导入：注册内置工具
 import "../src/tools/registerBuiltins";
 
+async function readParts(path: string) {
+  const buf = await readFile(path);
+  const zip = await JSZip.loadAsync(buf);
+  const documentXml = await zip.file("word/document.xml")!.async("string");
+  const stylesXml = await zip.file("word/styles.xml")!.async("string");
+  return { buf, zip, documentXml, stylesXml };
+}
+
 describe("doc_transform", () => {
   const run = (args: unknown, workspace: string) =>
     getTool("doc_transform")!.run(args, { workspace });
@@ -32,39 +40,108 @@ describe("doc_transform", () => {
     }
   });
 
-  it("生成 docx，并能用 mammoth 读回正文与列表", async () => {
+  it("结构化 docx：标题/署名/正文/注脚使用中文办公排版", async () => {
     const ws = await mkdtemp(join(tmpdir(), "ap-doc-"));
     try {
       const res = (await run(
         {
           filename: "report.docx",
-          content: "# 周报\n\n完成搜索功能\n\n- 设置页\n- 测试",
+          title: "这是标题",
+          byline: "人民日报　2026-12-13",
+          blocks: [
+            { type: "paragraph", text: "这是正文" },
+            { type: "heading", level: 2, text: "小节" },
+            { type: "bullets", items: ["第一点", "第二点"] },
+            { type: "note", text: "策划：测试" },
+          ],
         },
         ws,
       )) as { ok: boolean; format: string; bytes: number };
 
       expect(res.ok).toBe(true);
       expect(res.format).toBe("docx");
-      const buf = await readFile(join(ws, "report.docx"));
+      const { buf, documentXml, stylesXml } = await readParts(join(ws, "report.docx"));
       expect(buf.subarray(0, 2).toString()).toBe("PK");
 
-      const zip = await JSZip.loadAsync(buf);
-      const documentXml = await zip.file("word/document.xml")!.async("string");
+      // 标题：Heading1、黑体 22pt、居中
       expect(documentXml).toContain('w:pStyle w:val="Heading1"');
-      const stylesXml = await zip.file("word/styles.xml")!.async("string");
+      expect(documentXml).toContain('w:eastAsia="黑体"');
+      expect(documentXml).toContain('w:sz w:val="44"');
+      expect(documentXml).toContain('w:jc w:val="center"');
+
+      // 正文：宋体 12pt、两端对齐、1.5 倍行距、首行缩进 2 字符
+      expect(documentXml).toContain('w:eastAsia="宋体"');
+      expect(documentXml).toContain('w:sz w:val="24"');
+      expect(documentXml).toContain('w:jc w:val="both"');
+      expect(documentXml).toContain('w:line="360"');
+      expect(documentXml).toContain('w:firstLine="480"');
+
+      // 署名/注脚：楷体 10.5pt
+      expect(documentXml).toContain('w:eastAsia="楷体"');
+      expect(documentXml).toContain('w:sz w:val="21"');
+
+      // 样式表与标题大纲级别
       expect(stylesXml).toContain('w:styleId="Heading1"');
-      expect(zip.file("word/_rels/document.xml.rels")).toBeTruthy();
+      expect(stylesXml).toContain('w:outlineLvl w:val="0"');
 
       const text = (await mammoth.extractRawText({ buffer: buf })).value;
-      expect(text).toContain("周报");
-      expect(text).toContain("设置页");
-      expect(text).toContain("测试");
+      expect(text).toContain("这是标题");
+      expect(text).toContain("这是正文");
+      expect(text).toContain("策划：测试");
     } finally {
       await rm(ws, { recursive: true, force: true });
     }
   });
 
-  it("拒绝工作区逃逸与不支持的输出格式", async () => {
+  it("content 模式：首个 H1 提升为文档标题", async () => {
+    const ws = await mkdtemp(join(tmpdir(), "ap-doc-"));
+    try {
+      const res = (await run(
+        { filename: "simple.docx", content: "# 这是标题\n\n这是正文" },
+        ws,
+      )) as { ok: boolean; format: string };
+
+      expect(res.ok).toBe(true);
+      expect(res.format).toBe("docx");
+      const { buf, documentXml } = await readParts(join(ws, "simple.docx"));
+      expect(documentXml).toContain('w:pStyle w:val="Heading1"');
+      expect(documentXml).toContain('w:sz w:val="44"');
+      const text = (await mammoth.extractRawText({ buffer: buf })).value;
+      expect(text).toContain("这是标题");
+      expect(text).toContain("这是正文");
+    } finally {
+      await rm(ws, { recursive: true, force: true });
+    }
+  });
+
+  it("结构化内容可写成 Markdown", async () => {
+    const ws = await mkdtemp(join(tmpdir(), "ap-doc-"));
+    try {
+      const res = (await run(
+        {
+          filename: "summary.md",
+          title: "标题",
+          byline: "署名",
+          blocks: [
+            { type: "paragraph", text: "正文" },
+            { type: "bullets", items: ["一", "二"] },
+          ],
+        },
+        ws,
+      )) as { ok: boolean; format: string };
+
+      expect(res.ok).toBe(true);
+      expect(res.format).toBe("markdown");
+      const text = await readFile(join(ws, "summary.md"), "utf8");
+      expect(text).toContain("# 标题");
+      expect(text).toContain("正文");
+      expect(text).toContain("- 一");
+    } finally {
+      await rm(ws, { recursive: true, force: true });
+    }
+  });
+
+  it("拒绝工作区逃逸、不支持的格式与空内容", async () => {
     const ws = await mkdtemp(join(tmpdir(), "ap-doc-"));
     try {
       await expect(run({ filename: "../escape.md", content: "x" }, ws)).rejects.toThrow(
@@ -72,6 +149,9 @@ describe("doc_transform", () => {
       );
       await expect(run({ filename: "report.pdf", content: "x" }, ws)).rejects.toThrow(
         /暂不支持生成/,
+      );
+      await expect(run({ filename: "empty.docx" }, ws)).rejects.toThrow(
+        /content 或 blocks 至少提供一个/,
       );
     } finally {
       await rm(ws, { recursive: true, force: true });

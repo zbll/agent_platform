@@ -10,7 +10,7 @@
 - `session.pending` 协议与会话列表 `pending` 标注：应用重启或切换会话后可恢复挂起的审批/澄清，侧栏继续显示「等待审批」。
 - 新增 `web_search` 工具：默认 Bing RSS（无需 key），可在设置页「搜索」配置 Tavily；`TAVILY_API_KEY` / `AGENT_SEARCH_PROVIDER` 环境变量可覆盖。
 - 设置页新增「搜索」面板：选择 Bing / Tavily，Tavily key 以 AES-GCM 密文保存到 `config.toml`（`[search]`），不回传明文。
-- 新增 `doc_transform` 工具：把改写/翻译/汇总后的文本写成工作区文档（md / txt / docx），写文件走审批。
+- 新增 `doc_transform` 工具：把改写/翻译/汇总后的文本写成工作区文档；Word 支持结构化排版（标题黑体 22pt 居中、正文宋体 12pt、1.5 倍行距、首行缩进 2 字符、两端对齐），也支持 md/txt，写文件走审批。
 
 ### Changed
 
