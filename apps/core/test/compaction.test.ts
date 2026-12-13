@@ -146,16 +146,23 @@ describe("长会话压缩", () => {
       const system = stats.categories.find((c) => c.key === "system");
       expect(system?.tokens).toBeGreaterThan(0);
 
-      // 会话记录里在摘要边界展示一条 system 压缩记录，且不影响消息下标。
+      // 压缩记录按事件时间落位：压缩完成时在消息末尾，之后的新消息排在其后。
       const items = await rt.messages(session.id);
       const compactIndex = items.findIndex((item) => item.role === "system");
-      expect(compactIndex).toBe(result.summaryCount);
-      expect(items[compactIndex]?.content).toContain("已并入摘要");
+      expect(compactIndex).toBe(items.length - 1);
+      expect(items[compactIndex]?.content).toContain(`${result.summarized} 条历史消息并入摘要`);
 
       // 没有更多历史可压缩时返回 0，不报错。
       const again = await rt.compactContext(session.id);
       expect(again.summarized).toBe(0);
       expect(again.remaining).toBeLessThanOrEqual(result.remaining + 1);
+
+      await rt.invoke(session.id, "压缩后的新消息", () => undefined);
+      const after = await rt.messages(session.id);
+      const sysIndex = after.findIndex((item) => item.role === "system");
+      const newUserIndex = after.findIndex((item) => item.role === "user" && item.content === "压缩后的新消息");
+      expect(sysIndex).toBeGreaterThan(-1);
+      expect(sysIndex).toBeLessThan(newUserIndex);
     } finally {
       rt.close();
     }

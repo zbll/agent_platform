@@ -144,7 +144,7 @@ messages into a summary (the model sees the summary plus recent messages; the fu
 local). Type `/compact` in the chat box to compact immediately while keeping the last few turns;
 a progress status appears and input is disabled while it runs. It is unavailable while a run is
 active or an approval is pending. After compaction, the conversation shows a system record at the
-summary boundary. Compaction calls the current
+time compaction happened; new messages appear after it. Compaction calls the current
 model once to produce the summary, and reports when there is nothing to compact.
 
 ### Smoke scripts

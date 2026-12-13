@@ -18,6 +18,7 @@ import type {
 } from "@agent-platform/shared";
 
 import { buildGraph, EXEMPT_TOOLS_KEY, TOKEN_SINK_KEY, TOOL_SINK_KEY } from "../agent/graph";
+import type { CompactionRecord } from "../agent/state";
 import {
   planForcedCompaction,
   summarizeMessages,
@@ -274,6 +275,7 @@ export class AgentRuntime {
         approved: undefined,
         summary: undefined,
         summaryCount: 0,
+        compactions: [],
       },
     );
   }
@@ -312,11 +314,32 @@ export class AgentRuntime {
     const gs = await this.graph.getState({ configurable: { thread_id: sessionId } });
     // 空会话没有任何 checkpoint，values.messages 通道未初始化，须默认成空数组。
     const items = ((gs.values.messages ?? []) as BaseMessage[]).map(serializeMessage);
-    // 在摘要边界插入一条系统消息，让会话记录里能看出「此前的历史已被压缩」。
+    // 压缩记录按事件时间插入消息流：压缩后位于末尾，之后的新消息自然排在其后。
+    const records = ((gs.values.compactions ?? []) as CompactionRecord[])
+      .slice()
+      .sort((a, b) => a.ts.localeCompare(b.ts));
+    if (records.length > 0) {
+      for (const record of records) {
+        const item: ChatItem = {
+          role: "system",
+          content: `上下文已压缩：${record.summarized} 条历史消息并入摘要，保留最近 ${record.remaining} 条`,
+          ts: record.ts,
+        };
+        const eventTime = Date.parse(record.ts);
+        const index = items.findIndex((m) => {
+          const messageTime = m.ts ? Date.parse(m.ts) : Number.NaN;
+          return Number.isFinite(messageTime) && Number.isFinite(eventTime) && messageTime > eventTime;
+        });
+        items.splice(index === -1 ? items.length : index, 0, item);
+      }
+      return items;
+    }
+
+    // 兼容启用压缩事件记录之前的旧会话：在末尾提示此前已被压缩的历史。
     const summary = gs.values.summary as string | undefined;
     const summaryCount = Math.min(Number(gs.values.summaryCount ?? 0), items.length);
     if (summaryCount > 0 && summary?.trim()) {
-      items.splice(summaryCount, 0, {
+      items.push({
         role: "system",
         content: `上下文已压缩：此前 ${summaryCount} 条消息已并入摘要`,
       });
@@ -399,10 +422,22 @@ export class AgentRuntime {
       summaryBudgetFor(window),
     );
     if (!summary.trim()) throw new Error("摘要生成失败，请稍后重试");
-    await this.graph.updateState(config, { summary, summaryCount: plan.cutoff });
+    const summarized = plan.messagesToSummarize.length;
+    const remaining = messages.length - plan.cutoff;
+    const record: CompactionRecord = {
+      ts: new Date().toISOString(),
+      summarized,
+      remaining,
+      summaryCount: plan.cutoff,
+    };
+    await this.graph.updateState(config, {
+      summary,
+      summaryCount: plan.cutoff,
+      compactions: [...(gs.values.compactions ?? []), record],
+    });
     return {
-      summarized: plan.messagesToSummarize.length,
-      remaining: messages.length - plan.cutoff,
+      summarized,
+      remaining,
       summaryCount: plan.cutoff,
       summary,
     };

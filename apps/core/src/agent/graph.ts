@@ -11,7 +11,7 @@ import { END, interrupt, MemorySaver, START, StateGraph } from "@langchain/langg
 import type { BaseCheckpointSaver } from "@langchain/langgraph-checkpoint";
 import type { AgentMeta, ApprovalDecision, PendingAction, ToolEventPayload } from "@agent-platform/shared";
 
-import { AgentState, type AgentStateType } from "./state";
+import { AgentState, type AgentStateType, type CompactionRecord } from "./state";
 import {
   buildModelView,
   planCompaction,
@@ -89,6 +89,7 @@ function makeAgentNode(
     let summary = s.summary;
     let summaryCount = s.summaryCount ?? 0;
     let compacted = false;
+    let compaction: CompactionRecord | undefined;
 
     const contextWindow = getContextWindow();
     if (contextWindow > 0) {
@@ -111,6 +112,12 @@ function makeAgentNode(
           summary = next;
           summaryCount = plan.cutoff;
           compacted = true;
+          compaction = {
+            ts: new Date().toISOString(),
+            summarized: plan.messagesToSummarize.length,
+            remaining: s.messages.length - plan.cutoff,
+            summaryCount: plan.cutoff,
+          };
         } catch {
           // 摘要失败不阻断本轮：回退到未压缩视图，下一轮再尝试。
           summary = s.summary;
@@ -145,7 +152,9 @@ function makeAgentNode(
     return {
       messages: [response],
       pendingCalls: toolCalls.length ? toolCalls : undefined,
-      ...(compacted ? { summary, summaryCount } : {}),
+      ...(compacted
+        ? { summary, summaryCount, compactions: [...(s.compactions ?? []), compaction!] }
+        : {}),
     };
   };
 }

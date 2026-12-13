@@ -3,6 +3,20 @@ import type { BaseMessage, ToolCall } from "@langchain/core/messages";
 import type { AgentMeta } from "@agent-platform/shared";
 
 /**
+ * 一次上下文压缩的记录（用于在会话记录中展示压缩痕迹）。
+ */
+export interface CompactionRecord {
+  /** 压缩完成时间（ISO 8601）。 */
+  ts: string;
+  /** 本次并入摘要的消息条数。 */
+  summarized: number;
+  /** 压缩后保留的最近消息条数。 */
+  remaining: number;
+  /** 累计已被摘要覆盖的消息条数。 */
+  summaryCount: number;
+}
+
+/**
  * LangGraph 图状态（设计文档 architecture.md §4.2）。
  *
  * 通道分三类：
@@ -38,6 +52,9 @@ export const AgentState = Annotation.Root({
 
   /** 已被摘要覆盖的消息条数（完整消息仍保留在 messages 中供前端回看）。 */
   summaryCount: Annotation<number>({ reducer: (_prev, next) => next, default: () => 0 }),
+
+  /** 压缩事件记录（覆盖语义，调用方负责追加）；分支/回放截断时清空。 */
+  compactions: Annotation<CompactionRecord[]>({ reducer: (_prev, next) => next, default: () => [] }),
 
   /** 会话级上下文（当前仅工作区目录），覆盖语义。 */
   context: Annotation<{ workspace?: string }>({ reducer: (_prev, next) => next }),
