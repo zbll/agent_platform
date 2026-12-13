@@ -18,6 +18,8 @@ interface ChatAreaProps {
   pendingAction: PendingAction | null;
   running: boolean;
   error: string | null;
+  /** 临时提示（如 `/compact` 结果）。 */
+  notice?: string | null;
   onSend: (text: string) => void;
   onCancel: () => void;
   onDecide: (allows: string[], always: string[]) => void;
@@ -67,6 +69,7 @@ export function ChatArea(props: ChatAreaProps) {
     pendingAction,
     running,
     error,
+    notice,
     onSend,
     onCancel,
     onDecide,
@@ -117,6 +120,10 @@ export function ChatArea(props: ChatAreaProps) {
 
       {error && (
         <div className="border-t border-destructive/30 bg-destructive/10 px-4 py-2 text-xs text-destructive">{error}</div>
+      )}
+
+      {notice && (
+        <div className="border-t bg-muted/50 px-4 py-2 text-xs text-muted-foreground">{notice}</div>
       )}
 
       <Composer

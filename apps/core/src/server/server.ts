@@ -193,6 +193,16 @@ async function handleMessage(
       break;
     }
 
+    case "session.compact": {
+      try {
+        const result = await runtime.compactContext(req.params.sessionId);
+        respond(ws, { id: req.id, ok: true, result });
+      } catch (err) {
+        respond(ws, { id: req.id, ok: false, error: err instanceof Error ? err.message : String(err) });
+      }
+      break;
+    }
+
     case "tools.list":
       respond(ws, { id: req.id, ok: true, result: runtime.toolsInfo() });
       break;

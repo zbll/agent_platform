@@ -99,6 +99,28 @@ export function planCompaction(input: {
 }
 
 /**
+ * 强制压缩（用户输入 `/compact`）：不受阈值限制，保留最近 `keep` 条消息。
+ *
+ * @param messages 完整消息流。
+ * @param summaryCount 已被摘要覆盖的消息条数。
+ * @param keep 保留的最近消息条数。
+ * @returns 摘要边界与待摘要消息；没有可压缩内容时返回 null。
+ */
+export function planForcedCompaction(
+  messages: BaseMessage[],
+  summaryCount: number,
+  keep = 8,
+): { cutoff: number; messagesToSummarize: BaseMessage[] } | null {
+  const count = clampCount(summaryCount, messages.length);
+  let cutoff = Math.max(count, messages.length - Math.max(2, keep));
+  // 保留段从用户消息开始，避免拆散工具调用与结果。
+  while (cutoff < messages.length && !(messages[cutoff] instanceof HumanMessage)) cutoff++;
+  if (cutoff >= messages.length || cutoff <= count) return null;
+  const messagesToSummarize = messages.slice(count, cutoff);
+  return messagesToSummarize.length ? { cutoff, messagesToSummarize } : null;
+}
+
+/**
  * 构造发给模型的消息视图：摘要（System）+ summaryCount 之后的最近消息。
  *
  * @param messages 完整消息流。

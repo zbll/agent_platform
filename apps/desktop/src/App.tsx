@@ -47,6 +47,7 @@ export default function App() {
           pendingAction={agent.pendingAction}
           running={agent.running}
           error={agent.error}
+          notice={agent.notice}
           onSend={(t) => void agent.send(t)}
           onCancel={() => void agent.cancelRun()}
           onDecide={(allows, always) => void agent.decide(allows, always)}

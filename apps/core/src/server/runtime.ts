@@ -4,6 +4,7 @@ import { Command, REMOVE_ALL_MESSAGES } from "@langchain/langgraph";
 import type {
   ApprovalDecision,
   ChatItem,
+  CompactResult,
   ContextStats,
   ModelListResult,
   PendingAction,
@@ -17,6 +18,11 @@ import type {
 } from "@agent-platform/shared";
 
 import { buildGraph, EXEMPT_TOOLS_KEY, TOKEN_SINK_KEY, TOOL_SINK_KEY } from "../agent/graph";
+import {
+  planForcedCompaction,
+  summarizeMessages,
+  summaryBudgetFor,
+} from "../agent/compaction";
 import { computeContextStats, contextWindowFor } from "../context";
 import { createChatModel } from "../providers/factory";
 import {
@@ -343,6 +349,53 @@ export class AgentRuntime {
         return action ? { ...meta, pending: true } : meta;
       }),
     );
+  }
+
+  /**
+   * 手动压缩会话上下文（`/compact`）：不受自动阈值限制，保留最近若干条消息。
+   *
+   * @param sessionId 会话 id。
+   * @returns 本次摘要条数、保留条数与摘要文本。
+   * @throws 会话运行中、等待审批/回答，或摘要生成失败时抛错。
+   */
+  async compactContext(sessionId: string): Promise<CompactResult> {
+    this.mustGet(sessionId);
+    if (this.running.has(sessionId)) throw new Error("会话正在运行，请先停止后再压缩");
+    if (await this.pendingAction(sessionId)) {
+      throw new Error("会话正在等待审批/回答，请先处理后再压缩");
+    }
+
+    const config = { configurable: { thread_id: sessionId } };
+    const gs = await this.graph.getState(config);
+    const messages = (gs.values.messages ?? []) as BaseMessage[];
+    const previous = gs.values.summary as string | undefined;
+    const summaryCount = Number(gs.values.summaryCount ?? 0);
+    const plan = planForcedCompaction(messages, summaryCount);
+    if (!plan) {
+      return {
+        summarized: 0,
+        remaining: Math.max(0, messages.length - summaryCount),
+        summaryCount,
+        summary: previous ?? "",
+      };
+    }
+
+    const model = createChatModel(this.config.current);
+    const window = this.config.contextWindow() ?? contextWindowFor(this.cfg.model);
+    const summary = await summarizeMessages(
+      model,
+      previous,
+      plan.messagesToSummarize,
+      summaryBudgetFor(window),
+    );
+    if (!summary.trim()) throw new Error("摘要生成失败，请稍后重试");
+    await this.graph.updateState(config, { summary, summaryCount: plan.cutoff });
+    return {
+      summarized: plan.messagesToSummarize.length,
+      remaining: messages.length - plan.cutoff,
+      summaryCount: plan.cutoff,
+      summary,
+    };
   }
 
   /**

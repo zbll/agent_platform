@@ -137,6 +137,14 @@ expanded from the environment.
 `env` are currently stored in plaintext in `config.toml`; avoid long-lived secrets in a
 shared config.
 
+### Long sessions and manual compaction
+
+When the context approaches the model window limit, the core automatically summarizes older
+messages into a summary (the model sees the summary plus recent messages; the full history stays
+local). Type `/compact` in the chat box to compact immediately while keeping the last few turns;
+it is unavailable while a run is active or an approval is pending. Compaction calls the current
+model once to produce the summary, and reports when there is nothing to compact.
+
 ### Smoke scripts
 
 ```bash

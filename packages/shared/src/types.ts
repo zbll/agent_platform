@@ -300,3 +300,15 @@ export interface ContextStats {
   /** 统计时间（ISO 8601）。 */
   updatedAt: string;
 }
+
+/** 手动压缩（`/compact`）的结果。 */
+export interface CompactResult {
+  /** 本次并入摘要的消息条数。 */
+  summarized: number;
+  /** 压缩后保留的最近消息条数。 */
+  remaining: number;
+  /** 已被摘要覆盖的消息总条数。 */
+  summaryCount: number;
+  /** 当前摘要文本。 */
+  summary: string;
+}

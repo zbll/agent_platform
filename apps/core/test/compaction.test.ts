@@ -5,10 +5,12 @@ import {
   buildModelView,
   effectiveTokens,
   planCompaction,
+  planForcedCompaction,
   summarizeMessages,
 } from "../src/agent/compaction";
 import { loadConfig } from "../src/config";
 import { createMockChatModel } from "../src/providers/mock";
+import { AgentRuntime } from "../src/server/runtime";
 
 /** 一对用户/助手历史消息（带足够长度触发压缩）。 */
 function historyPair(index: number): BaseMessage[] {
@@ -75,6 +77,15 @@ describe("长会话压缩", () => {
     expect(view.slice(1).map((m) => String(m.content))).toEqual(["新消息"]);
   });
 
+  it("强制压缩保留最近消息，历史太短时不动", () => {
+    const messages = Array.from({ length: 10 }, (_, i) => historyPair(i)).flat();
+    const plan = planForcedCompaction(messages, 0, 6);
+    expect(plan).not.toBeNull();
+    expect(messages[plan!.cutoff]).toBeInstanceOf(HumanMessage);
+    expect(messages.length - plan!.cutoff).toBeGreaterThanOrEqual(6);
+    expect(planForcedCompaction([new HumanMessage("一"), new AIMessage("二")], 0)).toBeNull();
+  });
+
   it("mock 模型能产出摘要文本", async () => {
     const model = createMockChatModel({ ...loadConfig(), provider: "mock" });
     const summary = await summarizeMessages(
@@ -114,5 +125,33 @@ describe("长会话压缩", () => {
     expect(state.values.summaryCount).toBeGreaterThan(0);
     // 原消息不被删除，前端仍可回看完整历史；新增用户消息 + 助手回复。
     expect(state.values.messages.length).toBe(seeded.length + 2);
+  });
+
+  it("runtime.compactContext 可手动压缩并计入上下文统计", async () => {
+    const rt = new AgentRuntime(
+      { ...loadConfig(), provider: "mock", model: "mock-default" },
+      { dbPath: ":memory:" },
+    );
+    try {
+      const session = rt.createSession();
+      for (let i = 0; i < 6; i++) {
+        await rt.invoke(session.id, `第 ${i} 轮`, () => undefined);
+      }
+      const result = await rt.compactContext(session.id);
+      expect(result.summarized).toBeGreaterThan(0);
+      expect(result.remaining).toBeGreaterThanOrEqual(6);
+      expect(result.summary).toContain("[mock]");
+
+      const stats = await rt.contextStats(session.id);
+      const system = stats.categories.find((c) => c.key === "system");
+      expect(system?.tokens).toBeGreaterThan(0);
+
+      // 没有更多历史可压缩时返回 0，不报错。
+      const again = await rt.compactContext(session.id);
+      expect(again.summarized).toBe(0);
+      expect(again.remaining).toBeLessThanOrEqual(result.remaining + 1);
+    } finally {
+      rt.close();
+    }
   });
 });

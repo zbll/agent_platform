@@ -1,4 +1,5 @@
 import type {
+  CompactResult,
   ContextStats,
   McpServerConfig,
   McpServerInfo,
@@ -182,6 +183,16 @@ export class AgentClient {
    */
   truncateSession(sessionId: string, keep: number): Promise<null> {
     return this.request("session.truncate", { sessionId, keep }) as Promise<null>;
+  }
+
+  /**
+   * 手动压缩会话上下文（`/compact`）。
+   *
+   * @param sessionId 会话 id。
+   * @returns 摘要条数、保留条数与摘要文本。
+   */
+  compactSession(sessionId: string): Promise<CompactResult> {
+    return this.request("session.compact", { sessionId }) as Promise<CompactResult>;
   }
 
   /**
