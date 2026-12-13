@@ -62,6 +62,21 @@ Configuration is available through environment variables (see `apps/core/src/con
 > **Search** tab (the Tavily key is encrypted too); environment variables take precedence for
 > one-off overrides.
 
+### Where data lives
+
+By default, everything is local under `~/.agent-platform/`:
+
+| File | Contents |
+|---|---|
+| `config.toml` | Active provider/model, profiles, MCP servers, search config; API keys stored encrypted as `api_key_enc` |
+| `secret.key` | Local AES-256-GCM master key (permissions tightened where possible); deleting it makes saved keys undecryptable |
+| `agent.db` | SQLite: session index and LangGraph checkpoints (messages, tool calls, pending approvals) |
+
+Frontend preferences (theme, default workspace chosen during onboarding) live in WebView
+localStorage. Files inside session workspaces are not copied anywhere else; generated
+documents stay in the directory you chose. Override paths with `AGENT_CONFIG_PATH` /
+`AGENT_DB_PATH`.
+
 ### Using DeepSeek (OpenAI-compatible endpoint)
 
 ```bash

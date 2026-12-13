@@ -11,6 +11,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { defaultWorkspace } from "@/lib/preferences";
 
 // 只有桌面壳内才有原生目录选择器；浏览器 dev 仍可手填。
 const inTauri = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
@@ -28,10 +29,10 @@ export function NewSessionDialog({ open, onOpenChange, onCreate }: NewSessionDia
   const [workspace, setWorkspace] = useState("");
   const [pickError, setPickError] = useState<string | null>(null);
 
-  // 关闭时清空输入与错误，下次打开恢复初始态。
+  // 打开时填入首次引导保存的默认工作区，关闭时清掉错误。
   useEffect(() => {
-    if (!open) {
-      setWorkspace("");
+    if (open) {
+      setWorkspace(defaultWorkspace());
       setPickError(null);
     }
   }, [open]);

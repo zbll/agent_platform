@@ -84,6 +84,10 @@ interface AgentState {
   activeModel: string | null;
   /** 配置档每次保存/切换后自增；聊天区据此重拉模型列表（Key 变了但档名/地址没变时也能刷新）。 */
   configRevision: number;
+  /** 是否已成功从 core 读取配置（首次启动引导据此判断）。 */
+  configLoaded: boolean;
+  /** core 判断是否还需要首次配置。 */
+  needsSetup: boolean;
   /** 当前会话的上下文占用估算（模型下拉框右侧展示）。 */
   context: ContextStats | null;
 }
@@ -106,7 +110,7 @@ export type AgentAction =
   | { type: "running"; sessionId: string; running: boolean }
   | { type: "error"; sessionId?: string; error: string | null }
   | { type: "dropRun"; sessionId: string }
-  | { type: "config"; profiles: ProviderProfile[]; activeProfile: string | null; activeModel: string | null };
+  | { type: "config"; profiles: ProviderProfile[]; activeProfile: string | null; activeModel: string | null; needsSetup: boolean };
 
 const uid = () => (crypto?.randomUUID?.() ?? Math.random().toString(36).slice(2));
 
@@ -316,6 +320,8 @@ export function agentReducer(s: AgentState, a: AgentAction): AgentState {
         activeProfile: a.activeProfile,
         activeModel: a.activeModel,
         configRevision: s.configRevision + 1,
+        configLoaded: true,
+        needsSetup: a.needsSetup,
       };
   }
 }
@@ -331,6 +337,8 @@ export const initialAgentState: AgentState = {
   activeProfile: null,
   activeModel: null,
   configRevision: 0,
+  configLoaded: false,
+  needsSetup: false,
   context: null,
 };
 
@@ -461,6 +469,7 @@ export function useAgent() {
               profiles: c.profiles ?? [],
               activeProfile: c.activeName ?? null,
               activeModel: c.model,
+              needsSetup: c.needsSetup ?? false,
             });
           }
         } catch {
@@ -800,7 +809,7 @@ export function useAgent() {
     if (!client) return;
     try {
       const c = await client.activateProfile(name);
-      dispatch({ type: "config", profiles: c.profiles ?? [], activeProfile: c.activeName ?? null, activeModel: c.model });
+      dispatch({ type: "config", profiles: c.profiles ?? [], activeProfile: c.activeName ?? null, activeModel: c.model, needsSetup: c.needsSetup ?? false });
     } catch (err) {
       dispatch({ type: "error", error: err instanceof Error ? err.message : String(err) });
     }
@@ -814,7 +823,7 @@ export function useAgent() {
       const next = state.profiles.map((p) => (p.name === state.activeProfile ? { ...p, model } : p));
       try {
         const c = await client.saveProfiles({ profiles: next, active: state.activeProfile });
-        dispatch({ type: "config", profiles: c.profiles ?? [], activeProfile: c.activeName ?? null, activeModel: c.model });
+        dispatch({ type: "config", profiles: c.profiles ?? [], activeProfile: c.activeName ?? null, activeModel: c.model, needsSetup: c.needsSetup ?? false });
       } catch (err) {
         dispatch({ type: "error", error: err instanceof Error ? err.message : String(err) });
       }
@@ -828,7 +837,7 @@ export function useAgent() {
       const client = clientRef.current;
       if (!client) throw new Error("未连接 core");
       const c = await client.saveProfiles(input);
-      dispatch({ type: "config", profiles: c.profiles ?? [], activeProfile: c.activeName ?? null, activeModel: c.model });
+      dispatch({ type: "config", profiles: c.profiles ?? [], activeProfile: c.activeName ?? null, activeModel: c.model, needsSetup: c.needsSetup ?? false });
       return c;
     },
     [],

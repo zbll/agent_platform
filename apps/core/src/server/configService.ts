@@ -40,11 +40,14 @@ export class ConfigService {
   private readonly modelContexts = new ModelContextCache();
   private readonly configPath: string;
   private readonly persistedSearch: PersistedSearch;
+  /** 启动时是否已存在用户配置档（没有则可能需要首次引导）。 */
+  private hasStoredProfiles: boolean;
   private searchKey?: string;
 
   constructor(cfg: AppConfig, init: ProfileInit | undefined, private readonly opts: ConfigServiceOptions) {
     this.configPath = opts.configPath ?? DEFAULT_CONFIG_PATH;
     this.profiles = new ProfileStore(cfg, init);
+    this.hasStoredProfiles = Boolean(init?.profiles?.length);
     this.current = { ...cfg, apiKey: this.profiles.activeKey() };
     this.persistedSearch = { ...(opts.initSearch ?? {}) };
     if (this.persistedSearch.provider && this.persistedSearch.provider !== "tavily") {
@@ -104,7 +107,21 @@ export class ConfigService {
    * @returns 当前激活档信息与配置档列表。
    */
   info(): ProviderConfig {
-    return this.profiles.info(this.current);
+    return {
+      ...this.profiles.info(this.current),
+      needsSetup: this.needsSetup(),
+    };
+  }
+
+  /**
+   * 是否需要首次引导：没有用户保存的配置档，且当前 provider 是 mock 或缺凭据。
+   * 环境变量直接提供 ollama 等可用 provider 时不打扰用户。
+   */
+  private needsSetup(): boolean {
+    return (
+      !this.hasStoredProfiles &&
+      (this.current.provider === "mock" || !hasProviderCredentials(this.current))
+    );
   }
 
   /**
@@ -166,6 +183,7 @@ export class ConfigService {
   ): ProviderConfig {
     const cfg = this.profiles.apply(input, this.current);
     this.current = cfg;
+    this.hasStoredProfiles = true;
     this.opts.onChanged();
     this.persist(configPath);
     return this.info();
