@@ -146,6 +146,12 @@ describe("长会话压缩", () => {
       const system = stats.categories.find((c) => c.key === "system");
       expect(system?.tokens).toBeGreaterThan(0);
 
+      // 会话记录里在摘要边界展示一条 system 压缩记录，且不影响消息下标。
+      const items = await rt.messages(session.id);
+      const compactIndex = items.findIndex((item) => item.role === "system");
+      expect(compactIndex).toBe(result.summaryCount);
+      expect(items[compactIndex]?.content).toContain("已并入摘要");
+
       // 没有更多历史可压缩时返回 0，不报错。
       const again = await rt.compactContext(session.id);
       expect(again.summarized).toBe(0);

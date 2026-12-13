@@ -126,7 +126,7 @@ export interface SessionMeta {
  * ```
  */
 export interface ChatItem {
-  /** 消息角色（system 预留，当前协议暂不产出）。 */
+  /** 消息角色；`system` 目前用于标记上下文压缩记录。 */
   role: "user" | "assistant" | "tool" | "system";
   /** 纯文本内容（非文本 content 会被 JSON 序列化后放入）。 */
   content: string;

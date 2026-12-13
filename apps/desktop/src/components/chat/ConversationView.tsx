@@ -58,10 +58,16 @@ export function ConversationView({
   const liveCallIds = useMemo(() => new Set(tools.map((e) => e.id)), [tools]);
   const timeline = useMemo(() => buildTimeline(messages, liveCallIds), [messages, liveCallIds]);
   // 消息 id → 在权威消息列表中的下标（分支/回放/编辑要传给 core）。
-  const indexById = useMemo(
-    () => new Map(messages.map((m, i) => [m.id, i])),
-    [messages],
-  );
+  // system 记录（如压缩边界）不占用 core 的消息下标，计算时跳过。
+  const indexById = useMemo(() => {
+    const map = new Map<string, number>();
+    let index = 0;
+    for (const m of messages) {
+      if (m.role === "system") continue;
+      map.set(m.id, index++);
+    }
+    return map;
+  }, [messages]);
   // agent 最终答复的复制文本：该轮所有 agent 输出按换行拼接（多轮 ReAct）。
   const copyTextById = useMemo(() => buildCopyTexts(messages), [messages]);
   // 定时刷新"现在"，让消息旁的「刚刚 / N 分钟前」不会停在旧值。

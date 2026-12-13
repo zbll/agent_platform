@@ -311,7 +311,17 @@ export class AgentRuntime {
   async messages(sessionId: string): Promise<ChatItem[]> {
     const gs = await this.graph.getState({ configurable: { thread_id: sessionId } });
     // 空会话没有任何 checkpoint，values.messages 通道未初始化，须默认成空数组。
-    return ((gs.values.messages ?? []) as BaseMessage[]).map(serializeMessage);
+    const items = ((gs.values.messages ?? []) as BaseMessage[]).map(serializeMessage);
+    // 在摘要边界插入一条系统消息，让会话记录里能看出「此前的历史已被压缩」。
+    const summary = gs.values.summary as string | undefined;
+    const summaryCount = Math.min(Number(gs.values.summaryCount ?? 0), items.length);
+    if (summaryCount > 0 && summary?.trim()) {
+      items.splice(summaryCount, 0, {
+        role: "system",
+        content: `上下文已压缩：此前 ${summaryCount} 条消息已并入摘要`,
+      });
+    }
+    return items;
   }
 
   /**
