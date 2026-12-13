@@ -33,7 +33,10 @@ bun run e2e        # Playwright E2E (run bun run e2e:install first)
 bun run core       # start the core WS service (127.0.0.1:8765, mock provider needs no key)
 bun run desktop    # start the frontend dev server (http://localhost:5173)
 bun run shell      # start the Tauri shell (needs Rust + MSVC Build Tools; builds the sidecar)
-bun run shell:build # build a desktop installer (MSI by default; needs GitHub access for WiX)
+bun run shell:portable # portable build (release exe + sidecar)
+bun run shell:build # build the MSI installer (needs GitHub access for WiX)
+bun run shell:build:nsis # build the NSIS installer (needs NSIS download/extraction)
+bun run outputs      # copy existing installers to the root outputs/ directory
 ```
 
 > The desktop shell generates a random token and makes the sidecar listen on a **temporary port**
@@ -166,10 +169,22 @@ with Windows 11.
 ```bash
 bun run shell           # tauri dev: build the sidecar, then start Vite and the Tauri window
 bun run shell:portable  # portable build: release exe with the sidecar next to it
-bun run shell:build     # installer (MSI by default; needs GitHub access for WiX)
-bun run shell:build:nsis # optional NSIS installer (needs NSIS download/extraction; see mirror note below)
+bun run shell:build     # MSI installer (needs GitHub access for WiX)
+bun run shell:build:nsis # NSIS installer (needs NSIS download/extraction; see mirror note below)
 bun run outputs          # copy existing installers to the root outputs/ directory
 ```
+
+Every release must build all three Windows x64 artifacts and upload them to the same GitHub Release:
+
+```bash
+bun run shell:portable    # portable; zip the two exes in outputs/portable as agent-platform-<ver>-windows-x64-portable.zip
+bun run shell:build       # MSI
+bun run shell:build:nsis  # NSIS setup.exe
+```
+
+Artifacts are collected into `outputs/`. Check that each filename carries the current version and
+compute SHA256 for every artifact before uploading; never attach installers left over from the
+previous version.
 
 Shell flow (`apps/desktop/src-tauri/src/lib.rs`): generate a random token → spawn `agent-core` as
 a sidecar (`AGENT_WS_TOKEN` via env, `AGENT_PORT=0` for an OS-assigned port) → parse the actual
@@ -182,7 +197,7 @@ sidecar is built by `apps/desktop/script/prepare-sidecar.mjs` and copied to
 > networks. In that case use `bunx tauri build --no-bundle` to produce the release exe, then copy
 > `src-tauri/binaries/agent-core-<triple>[.exe]` next to the exe as `agent-core[.exe]` and run it
 > as a portable build.
-> The optional NSIS build (`bun run shell:build:nsis`) also downloads NSIS; it can use a GitHub
+> The NSIS build (`bun run shell:build:nsis`) also downloads NSIS; it can use a GitHub
 > mirror through `TAURI_BUNDLER_TOOLS_GITHUB_MIRROR_TEMPLATE` or
 > `TAURI_BUNDLER_TOOLS_GITHUB_MIRROR`.
 >
@@ -236,8 +251,11 @@ bundled runtime or an absolute path.
 - [x] M4 enable/disable MCP servers
 - [x] M3 prerequisite: single-file sidecar build + WS token authentication
 - [x] M3 Tauri 2 shell: sidecar launch / temporary port / token and URL injection / child cleanup
-- [ ] M3 remaining: clean-machine installer acceptance (MSI built locally; NSIS extraction is blocked by a local permission issue)
-- [ ] M4 remaining: none (MCP http/sse and `.mcp.json` are supported)
+- [x] M4 document tools (`doc_read` / `doc_transform`) and first-run onboarding
+- [x] M4 long-session auto-compaction + `/compact` (records shown at the trigger position)
+- [x] M5 0.2.0 release: Windows x64 portable / MSI / NSIS
+- [ ] M3 remaining: clean-machine installer acceptance (MSI and NSIS built)
+- [ ] M5 remaining: code signing, auto-update, macOS/Linux acceptance
 
 ## Feedback
 

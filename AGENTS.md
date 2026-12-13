@@ -6,7 +6,7 @@
 
 类似 Claude Code 的**通用办公 agent 桌面应用**。核心是一个跑在 bun 上的 langgraph agent（`apps/core`），通过本地 WebSocket 对外提供服务；桌面壳在 `apps/desktop/src-tauri`（Tauri 2，薄壳）。
 
-当前进度：M1/M2 已完成（ReAct 审批循环 + 多 provider + sqlite 持久化 + token/tool 事件 + config.toml 配置化 + MCP v1）；M3 前端骨架与 Tauri 2 桌面壳已建（壳负责启动 sidecar、分配临时端口并注入 token）；AskUser（澄清）、会话级免审批、MCP http/sse 与 `.mcp.json` 已做。剩余：干净机器安装包验收（MSI 已产出，NSIS 为可选脚本）。
+当前进度：0.2.0 已发布（Windows x64 便携版 + MSI + NSIS）。M1/M2 与 M3/M4 已完成：ReAct 审批循环、多 provider、sqlite 持久化、config.toml、MCP stdio/http/sse 与 `.mcp.json`、web_search、doc_read/doc_transform、首次启动引导、长会话自动压缩与 `/compact`。剩余：代码签名与自动更新、macOS/Linux 实机验收、anthropic/ollama 实测。
 
 ## 快速命令
 
@@ -21,12 +21,26 @@ AGENT_DB_PATH=:memory: bun run core           # 启动 WS 服务（默认 mock p
 bun run desktop           # 启动前端 dev server（apps/desktop，默认 5173）
 bun run shell             # 启动 Tauri 桌面壳（需 Rust + MSVC Build Tools）
 bun run shell:portable    # 打包便携版 exe（自动编译 sidecar 并放到 exe 同目录）
-bun run shell:build       # 打包当前平台桌面安装包（默认 MSI，需 GitHub 下载 WiX）
-bun run shell:build:nsis  # 可选 NSIS 安装包（需能下载/解压 NSIS）
+bun run shell:build       # 打包 MSI 安装包（需 GitHub 下载 WiX）
+bun run shell:build:nsis  # 打包 NSIS 安装包（需能下载/解压 NSIS）
 bun run outputs           # 把已有安装包收集到根目录 outputs/
 bun run sidecar           # 编译 core 为单文件 sidecar（apps/core/dist/agent-core）
 bun --cwd apps/core script/smoke.mjs             # mock 审批闭环冒烟
 ```
+
+## 发版
+
+每个版本必须产出三类 Windows x64 产物，缺一不可：
+
+```bash
+bun run shell:portable    # 便携版 exe + sidecar；两个 exe 打成 agent-platform-<ver>-windows-x64-portable.zip
+bun run shell:build       # MSI 安装包
+bun run shell:build:nsis  # NSIS setup.exe
+```
+
+- 产物统一收集到仓库根目录 `outputs/`；只上传版本号与本次版本一致的产物，不要带上一版残留。
+- 计算三类产物的 SHA256，连同版本说明一起上传到同一个 GitHub Release。
+- 版本号需同步：根 `package.json`、`apps/core`、`apps/desktop`、`packages/shared`、`tauri.conf.json`、`Cargo.toml`，再跑 `bun install` 更新 `bun.lock`。
 
 provider 默认由环境变量配置：`AGENT_MODEL_PROVIDER`（mock/openai-compatible/anthropic/ollama）、`AGENT_MODEL_NAME`、`AGENT_BASE_URL`、`AGENT_DB_PATH`。也可在前端**设置页**保存到 `~/.agent-platform/config.toml`（优先级 环境变量 > 配置文件 > 默认值）。API key 不再从环境变量读取，改为在设置页填入、**加密落盘**（AES-GCM 存 `api_key_enc`，主密钥在 `~/.agent-platform/secret.key`）。联网搜索同样在设置页「搜索」配置（`[search]`；Tavily key 加密存 `api_key_enc`），环境变量 `AGENT_SEARCH_PROVIDER` / `TAVILY_API_KEY` 可覆盖。`AGENT_WS_TOKEN` 设置后 WS 握手需带同一 token（查询参数或 `x-agent-token` 头），供桌面壳注入；未设置时不校验（本机开发）。
 
@@ -37,14 +51,14 @@ provider 默认由环境变量配置：`AGENT_MODEL_PROVIDER`（mock/openai-comp
   - `approve` 用 `interrupt(pendingAction)` 挂起，把审批内容经 `__interrupt__` 事件发出，等待 `Command({ resume: decision })` 恢复；会话级免审批的工具（config 里的 `EXEMPT_TOOLS_KEY`）直接放行、不挂起；
   - `ask` 处理 `ask_user` 调用：`interrupt({kind:"ask_user",...})` 挂起，resume 值为回答文本，回填成 `ToolMessage` 后回 agent；
   - `execute_tools` 执行**已批准**的调用（自实现，未用 langgraph `ToolNode`，因为要按审批结果过滤）。
-- **状态**（`apps/core/src/agent/state.ts`）：`messages` / `pendingCalls` / `approved` / `meta` / `context`。挂起中的审批**不在 state 里**（interrupt 挂起时节点尚未 return，写不进 checkpoint），一律通过事件传达。
+- **状态**（`apps/core/src/agent/state.ts`）：`messages` / `pendingCalls` / `approved` / `meta` / `summary` / `summaryCount` / `compactions` / `context`。挂起中的审批**不在 state 里**（interrupt 挂起时节点尚未 return，写不进 checkpoint），一律通过事件传达。
 - **运行时**（`apps/core/src/server/runtime.ts`）：会话生命周期 + 图运行，产出事件流，不依赖传输层。配置档/Key 拆在 `profileStore.ts` + `configService.ts`，MCP 连接在 `mcpService.ts`，模型窗口缓存在 `modelContextCache.ts`，消息序列化在 `serialize.ts`。
 - **服务**（`apps/core/src/server/server.ts`）：Bun WebSocket，JSON-RPC 协议（`packages/shared/src/protocol.ts`，zod 校验）；设置 `AGENT_WS_TOKEN` 时握手校验 token（`?token=` / `x-agent-token`，常量时间比较），`/healthz` 保持公开：
   - 客户端 → 服务端：`session.create/list/get/pending/update/delete`、`session.fork`、`session.truncate`、`context.get`、`session.compact`、`tools.list`、`run.invoke`、`run.resume`、`run.cancel`、`config.get`、`config.check`、`config.saveProfiles`、`config.activate`、`config.getSearch`、`config.saveSearch`、`models.list`、`mcp.list`、`mcp.set`
   - 服务端 → 客户端事件：`token` / `state` / `tool` / `interrupt` / `done` / `error`
 - **工具**（`apps/core/src/tools/registry.ts`）：注册表 + 风险等级。**内置工具副作用注册**需显式 `import "../tools/registerBuiltins"`（在 graph.ts 顶部；测试里也要 import，否则 listTools 为空）。已内置：`web_fetch`、`web_search`（Bing RSS 默认，Tavily 可设置页配置、环境变量覆盖）、`write_memo`、`file_list`、`file_read`、`doc_read`（pdf/docx/xlsx/pptx 本地解析）、`doc_transform`（结构化 Word：标题/署名/正文/小节/列表/注脚/表格/图片/页眉页脚页码，中文办公排版；也支持 md/txt）、`ask_user`（澄清，`ask` 节点接管，`run` 不会被调用）；MCP 远端工具经 `mcp/manager.ts`（stdio / streamable HTTP / SSE；`[mcp.servers]` 与项目级 `.mcp.json`，设置页可增删改、保存即重连）拉平注册，命名 `服务名_工具名`。沙箱（`tools/sandbox.ts`）：工作区路径白名单（解析真实路径，拒绝符号链接/junction 逃逸）、SSRF 地址黑名单（DNS 解析后校验，`web_fetch` 逐跳校验重定向）。
-- **持久化**：`apps/core/src/store/checkpointer.ts`（bun:sqlite 自实现 langgraph checkpointer）+ `sessions.ts`（会话索引）/ `db.ts`（打开数据库，支持 `:memory:`）。长会话压缩在 `agent/compaction.ts`：超过模型窗口 75% 时生成 `summary`，模型只接收摘要 + 最近消息。
-- **前端**（`apps/desktop/src`）：设置页左右分栏（模型 / 搜索 / MCP / 外观），模型面板管理多套 provider 配置档并「设为生效」，搜索面板配置 Bing/Tavily 与加密保存 Tavily key；首次启动在没有可用 provider 时弹出引导（provider / Key / 模型 / 默认工作区），保存后直接建会话；新建会话弹窗预填默认工作区。模型名不在设置里，改在聊天输入框右下角从当前档 Base URL 拉取选择；设置相关组件拆在 `components/settings/`。mock 仅后端离线测试用，设置页不再提供。聊天区 assistant 消息按 Markdown 渲染；工具调用与结果按 `toolCallId` 合并成内联的单行卡片，连续调用折叠为「调用 N 个工具」分组，展开看输入/输出原文（失败自动展开）；运行中由 `phase` 显示"思考中/执行工具/等待审批"；用户消息与 agent 最终答复显示时间（中间的工具调用/分步输出不算一次对话）；模型下拉框右侧的上下文占用由 `context.get` 估算（消息/工具/系统提示分类）；窗口优先用 `models.list` 返回的 `context_window`，缺失时按模型名推断。实时时间线按 agent 文本与工具批次交错渲染，多轮工具调用按轮次分组；工具运行中在状态旁计时；用户消息与最终答复底部悬停显示时间及复制/新建分支/回放/编辑操作（`session.fork` / `session.truncate` 支撑）；输入框从一行自适应到最多 15 行。
+- **持久化**：`apps/core/src/store/checkpointer.ts`（bun:sqlite 自实现 langgraph checkpointer）+ `sessions.ts`（会话索引）/ `db.ts`（打开数据库，支持 `:memory:`）。长会话压缩在 `agent/compaction.ts`：超过模型窗口 75% 时生成 `summary`，模型只接收摘要 + 最近消息；`/compact` 走 `session.compact` 手动压缩，压缩事件写入 `compactions` 通道，会话回放按事件位置插入 `system` 记录。
+- **前端**（`apps/desktop/src`）：设置页左右分栏（模型 / 搜索 / MCP / 外观），模型面板管理多套 provider 配置档并「设为生效」，搜索面板配置 Bing/Tavily 与加密保存 Tavily key；首次启动在没有可用 provider 时弹出引导（provider / Key / 模型 / 默认工作区），保存后直接建会话；新建会话弹窗预填默认工作区。模型名不在设置里，改在聊天输入框右下角从当前档 Base URL 拉取选择；设置相关组件拆在 `components/settings/`。mock 仅后端离线测试用，设置页不再提供。聊天区 assistant 消息按 Markdown 渲染；工具调用与结果按 `toolCallId` 合并成内联的单行卡片，连续调用折叠为「调用 N 个工具」分组，展开看输入/输出原文（失败自动展开）；运行中由 `phase` 显示"思考中/执行工具/等待审批"；用户消息与 agent 最终答复显示时间（中间的工具调用/分步输出不算一次对话）；模型下拉框右侧的上下文占用由 `context.get` 估算（消息/工具/系统提示分类）；窗口优先用 `models.list` 返回的 `context_window`，缺失时按模型名推断。实时时间线按 agent 文本与工具批次交错渲染，多轮工具调用按轮次分组；工具运行中在状态旁计时；用户消息与最终答复底部悬停显示时间及复制/新建分支/回放/编辑操作（`session.fork` / `session.truncate` 支撑）；输入框从一行自适应到最多 15 行；`/compact` 期间显示进度并禁用输入，压缩记录按触发位置显示在会话中。
 - **桌面壳**（`apps/desktop/src-tauri`）：Tauri 2 薄壳，`lib.rs` 生成 token、以 `AGENT_PORT=0` 拉起 sidecar、解析其实际 WS 地址后注入 WebView（`__AGENT_WS_URL__` / `__AGENT_WS_TOKEN__`），退出时回收子进程；构建脚本见 `apps/desktop/script/prepare-sidecar.mjs` 与 `package.json` 的 `dev:shell` / `build:shell`。
 
 ## 关键技术约束（踩过的坑，务必备照执行）

@@ -134,6 +134,10 @@ const AgentState = Annotation.Root({
   summary: Annotation<string | undefined>({ reducer: (_, n) => n }),
   summaryCount: Annotation<number>({ reducer: (_, n) => n, default: () => 0 }),
 
+  /** 压缩事件记录；会话回放据此在触发位置插入 system 消息 */
+  compactions: Annotation<CompactionRecord[]>({ reducer: (_, n) => n, default: () => [] }),
+  // CompactionRecord = { ts, summarized, remaining, summaryCount }
+
   /** 本次会话上下文（工作区等） */
   context: Annotation<{ workspace?: string }>({ reducer: (_, n) => n }),
 });
@@ -285,12 +289,13 @@ graph TB
 | method | 入参 | 说明 |
 |---|---|---|
 | `session.create` | `{ workspace? }` | 新建会话，返回会话元数据（`id`） |
-| `session.list` / `session.get` | — / `{ sessionId }` | 列出会话元数据 / 取会话消息（`ChatItem[]`） |
+| `session.list` / `session.get` | — / `{ sessionId }` | 列出会话元数据 / 取会话消息（`ChatItem[]`，含压缩 `system` 记录） |
 | `session.pending` | `{ sessionId }` | 查询会话挂起的审批/澄清；应用重启或切换会话后据此恢复审批面板 |
 | `session.update` | `{ sessionId, title?, pinned? }` | 重命名 / 置顶 |
 | `session.delete` | `{ sessionId }` | 删除会话（含其 checkpoint） |
 | `session.fork` | `{ sessionId, keep }` | 从某条消息处复制前 `keep` 条消息到新会话，源会话保持不变 |
 | `session.truncate` | `{ sessionId, keep }` | 只保留前 `keep` 条消息，移除其后的上下文（回放/编辑用） |
+| `session.compact` | `{ sessionId }` | 手动压缩上下文（`/compact`），保留最近若干条消息；返回摘要条数与保留条数 |
 | `context.get` | `{ sessionId }` | 上下文占用估算（消息 / 工具定义 / 系统提示，cl100k 估算；窗口按模型名推断） |
 | `tools.list` | — | 已注册工具及参数 JSON Schema |
 | `run.invoke` | `{ sessionId, content }` | 发起一轮 agent 运行 |
@@ -369,9 +374,9 @@ agent_platform/
 |---|---|---|
 | **M1 核心 loop（纯 bun，无 UI）** | Provider 抽象 + chat 节点 + react 子图 + 1 个工具（`web_fetch`）+ MemorySaver + 本地 WS 服务与协议 | 命令行 `bun run core` 起服务；用 curl/ws 客户端发消息，能看到 token 流与工具调用；`interrupt` 后可 resume |
 | **M2 可用的 agent** | 真实 provider 接入（`@langchain/openai`/`anthropic`/`ollama`，OpenAI 兼容已用 DeepSeek 验证）；`BunSqliteCheckpointer`（bun:sqlite）+ 会话索引；跨实例/重启恢复测试；配置 TOML 化 + MCP v1（stdio） | 多会话持久化可恢复；审批流程完整；核心单测+图集成测试过 |
-| **M3 桌面壳 + UI** | Tauri 工程搭建；前端会话列表/聊天/工具卡片/审批抽屉；sidecar 打包链路（壳、临时端口、token 注入已完成；MSI 安装包已产出，NSIS 为可选脚本，干净机器验收待做） | 双击 .app 能完成一轮"搜索→汇总→写文件"全流程 |
-| **M4 生态扩展** | 多套 provider 配置档 + 模型在聊天右下角选择；MCP 服务启用/停用；AskUser/澄清；会话级免审批；MCP http/sse 与 `.mcp.json` 沿用（均已实现） | 多档切换 / 模型选择 / 启停 / 远端 MCP 可用 |
-| **M5 发布** | 打包、签名（必要时公证）、更新通道、首次引导（配 key/工作区） | 干净机器可安装即用 |
+| **M3 桌面壳 + UI** | Tauri 工程搭建；前端会话列表/聊天/工具卡片/审批抽屉；sidecar 打包链路（壳、临时端口、token 注入已完成；0.2.0 已产出便携版、MSI 与 NSIS，干净机器验收待做） | 双击 .app 能完成一轮"搜索→汇总→写文件"全流程 |
+| **M4 生态扩展** | 多套 provider 配置档 + 模型在聊天右下角选择；MCP 服务启用/停用；AskUser/澄清；会话级免审批；MCP http/sse 与 `.mcp.json`、web_search、doc_read/doc_transform、首次启动引导、长会话压缩与 `/compact`（均已实现） | 多档切换 / 模型选择 / 启停 / 远端 MCP / 搜索与文档产出可用 |
+| **M5 发布** | 打包、签名（必要时公证）、更新通道、首次引导（配 key/工作区）；0.2.0 已提供便携版、MSI 与 NSIS | 干净机器可安装即用 |
 
 ---
 
