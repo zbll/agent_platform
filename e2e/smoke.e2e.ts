@@ -10,6 +10,10 @@ import { expect, test } from "@playwright/test";
 test("mock 闭环：新建会话、审批工具并完成回复", async ({ page }) => {
   mkdirSync(".tmp/e2e-workspace", { recursive: true });
 
+  // mock provider 没有用户配置档，首次引导会弹出；本用例聚焦聊天闭环，先跳过引导。
+  await page.addInitScript(() => {
+    localStorage.setItem("agent-platform-onboarding-dismissed", "1");
+  });
   await page.goto("/");
   await expect(page.getByText("Agent Platform").first()).toBeVisible();
 
@@ -31,4 +35,13 @@ test("mock 闭环：新建会话、审批工具并完成回复", async ({ page }
   // 供 README 使用的界面截图。
   mkdirSync("docs/assets", { recursive: true });
   await page.screenshot({ path: "docs/assets/screenshot.png" });
+});
+
+test("首次启动引导：未配置 provider 时出现，可稍后配置", async ({ page }) => {
+  await page.goto("/");
+  await expect(page.getByText("欢迎使用 Agent Platform")).toBeVisible();
+
+  await page.getByRole("button", { name: "稍后配置" }).click();
+  await expect(page.getByText("欢迎使用 Agent Platform")).toBeHidden();
+  await expect(page.getByRole("button", { name: "新建" })).toBeVisible();
 });
