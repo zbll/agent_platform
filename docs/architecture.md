@@ -130,6 +130,10 @@ const AgentState = Annotation.Root({
   /** 结构化事件日志（工具调用/搜索/生成等），供前端还原时间线 */
   meta: Annotation<AgentMeta[]>({ reducer: (a, b) => (a ?? []).concat(b ?? []) }),
 
+  /** 较早对话的摘要；模型只看摘要 + summaryCount 之后的消息 */
+  summary: Annotation<string | undefined>({ reducer: (_, n) => n }),
+  summaryCount: Annotation<number>({ reducer: (_, n) => n, default: () => 0 }),
+
   /** 本次会话上下文（工作区等） */
   context: Annotation<{ workspace?: string }>({ reducer: (_, n) => n }),
 });
@@ -175,6 +179,8 @@ graph LR
 
 - checkpoint `thread_id` = 会话 id。任意时刻可 `getState/updateState` 干预（改状态、注入新消息、中止）。
 - 刷新/重启后从 checkpoint 恢复，继续原 session。
+- **长会话压缩**：每轮 agent 调用前估算有效 token，超过上下文窗口 75% 时，把较早消息交给模型总结成 `summary`，后续只把「摘要 + 最近消息」发给模型；完整消息仍保留在 checkpoint 供前端回看。摘要边界落在 HumanMessage 上，避免拆散 tool_call / ToolMessage；分支或回放截断时清空摘要重新计算。触发阈值与摘要输入预算见 `apps/core/src/agent/compaction.ts`。
+- **手动压缩**：聊天框输入 `/compact` 走 `session.compact`，不受 75% 阈值限制，保留最近若干条消息后立即总结；会话运行中或等待审批/回答时拒绝执行，前端以临时提示反馈压缩条数。压缩后 `context.get` 按「摘要 + 最近消息」口径统计。压缩事件记录在 `compactions` 通道，会话回放时按事件时间插入一条 `system` 记录，说明本次压缩了多少条消息、保留了多少条。
 
 ---
 

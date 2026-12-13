@@ -126,7 +126,7 @@ export interface SessionMeta {
  * ```
  */
 export interface ChatItem {
-  /** 消息角色（system 预留，当前协议暂不产出）。 */
+  /** 消息角色；`system` 目前用于标记上下文压缩记录。 */
   role: "user" | "assistant" | "tool" | "system";
   /** 纯文本内容（非文本 content 会被 JSON 序列化后放入）。 */
   content: string;
@@ -299,4 +299,16 @@ export interface ContextStats {
   categories: ContextCategory[];
   /** 统计时间（ISO 8601）。 */
   updatedAt: string;
+}
+
+/** 手动压缩（`/compact`）的结果。 */
+export interface CompactResult {
+  /** 本次并入摘要的消息条数。 */
+  summarized: number;
+  /** 压缩后保留的最近消息条数。 */
+  remaining: number;
+  /** 已被摘要覆盖的消息总条数。 */
+  summaryCount: number;
+  /** 当前摘要文本。 */
+  summary: string;
 }

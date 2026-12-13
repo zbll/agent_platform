@@ -97,6 +97,13 @@ export const zRequest = z.discriminatedUnion("method", [
   }),
   z.object({
     id: zId,
+    method: z.literal("session.compact"),
+    params: z.object({
+      sessionId: z.string(),
+    }),
+  }),
+  z.object({
+    id: zId,
     method: z.literal("tools.list"),
     params: z.object({}).optional(),
   }),

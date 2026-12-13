@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { Check, Copy, GitBranch, Pencil, RotateCcw } from "lucide-react";
+import { Check, Copy, GitBranch, Pencil, RotateCcw, Scissors } from "lucide-react";
 import { cn } from "@/lib/utils";
 import type { UiMessage } from "@/hooks/useAgent";
 import { formatFullTime, formatRelativeTime } from "@/lib/time";
@@ -52,6 +52,17 @@ export function MessageView({
     },
     [],
   );
+
+  if (message.role === "system") {
+    return (
+      <div className="flex justify-center py-1">
+        <div className="flex items-center gap-1.5 rounded-full border bg-muted/40 px-3 py-1 text-xs text-muted-foreground">
+          <Scissors className="size-3" />
+          {message.content}
+        </div>
+      </div>
+    );
+  }
 
   if (message.role === "tool") {
     return (

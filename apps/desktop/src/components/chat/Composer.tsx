@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { KeyboardEvent, ReactNode } from "react";
-import { Send, Square } from "lucide-react";
+import { Loader2, Send, Square } from "lucide-react";
 import { Button } from "@/components/ui/button";
 
 /** 输入框最多自动增高到 15 行，超出后内部滚动。 */
@@ -8,6 +8,8 @@ const MAX_LINES = 15;
 
 interface ComposerProps {
   running: boolean;
+  /** 正在压缩上下文（`/compact`）：禁用输入并显示进度。 */
+  busy?: boolean;
   onSend: (text: string) => void;
   onCancel: () => void;
   /** 输入框下方的附加区域（模型选择、上下文占用等）。 */
@@ -21,7 +23,7 @@ interface ComposerProps {
  * 高度与一行文本一致，因此单行时垂直居中、多行时贴在右下角。
  * agent 运行中按钮切换为终止。
  */
-export function Composer({ running, onSend, onCancel, footer }: ComposerProps) {
+export function Composer({ running, busy = false, onSend, onCancel, footer }: ComposerProps) {
   const [text, setText] = useState("");
   const textareaRef = useRef<HTMLTextAreaElement>(null);
 
@@ -39,7 +41,7 @@ export function Composer({ running, onSend, onCancel, footer }: ComposerProps) {
 
   const send = () => {
     const value = text.trim();
-    if (!value || running) return;
+    if (!value || running || busy) return;
     onSend(value);
     setText("");
     textareaRef.current?.focus();
@@ -66,11 +68,13 @@ export function Composer({ running, onSend, onCancel, footer }: ComposerProps) {
           value={text}
           onChange={(e) => setText(e.target.value)}
           onKeyDown={onKeyDown}
-          disabled={running}
-          placeholder="输入消息，Enter 发送 / Shift+Enter 换行"
+          disabled={running || busy}
+          placeholder={busy ? "正在压缩上下文…" : "输入消息，Enter 发送 / Shift+Enter 换行"}
           className="min-h-6 min-w-0 flex-1 resize-none bg-transparent px-1 py-0 text-sm leading-6 outline-none placeholder:text-muted-foreground disabled:cursor-not-allowed disabled:opacity-50"
         />
-        {running ? (
+        {busy ? (
+          <Loader2 className="mx-1 size-3.5 animate-spin text-muted-foreground" />
+        ) : running ? (
           <Button
             size="icon-xs"
             variant="secondary"

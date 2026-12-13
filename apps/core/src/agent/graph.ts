@@ -11,7 +11,13 @@ import { END, interrupt, MemorySaver, START, StateGraph } from "@langchain/langg
 import type { BaseCheckpointSaver } from "@langchain/langgraph-checkpoint";
 import type { AgentMeta, ApprovalDecision, PendingAction, ToolEventPayload } from "@agent-platform/shared";
 
-import { AgentState, type AgentStateType } from "./state";
+import { AgentState, type AgentStateType, type CompactionRecord } from "./state";
+import {
+  buildModelView,
+  planCompaction,
+  summarizeMessages,
+  summaryBudgetFor,
+} from "./compaction";
 import { evaluateToolCall, getTool, listTools } from "../tools/registry";
 import type { ToolContext } from "../tools/registry";
 // 副作用导入：确保 buildGraph 前所有内置工具已注册。
@@ -64,16 +70,68 @@ function exemptToolsOf(config: RunnableConfig): ExemptTools | undefined {
 /**
  * 构建 agent 节点：让模型基于历史消息生成回复或工具调用。
  *
+ * 上下文占用超过窗口阈值时，先调用未绑定工具的模型把较早消息压缩成摘要，
+ * 本轮只把「摘要 + 最近消息」发给模型；摘要与覆盖条数写回图状态，下一轮复用。
+ *
  * @param boundLl 已绑定工具 schema 的 chat model。
+ * @param rawModel 未绑定工具的模型（摘要请求用，避免误触发工具调用）。
+ * @param getContextWindow 当前模型的上下文窗口；返回 0 表示不压缩。
+ * @param compactRatio 触发压缩的比例。
  * @returns langgraph 节点函数（流式输出经 token sink 转发）。
  */
-function makeAgentNode(boundLl: Runnable<BaseMessage[], AIMessage>) {
+function makeAgentNode(
+  boundLl: Runnable<BaseMessage[], AIMessage>,
+  rawModel: BaseChatModel,
+  getContextWindow: () => number,
+  compactRatio?: number,
+) {
   return async (s: AgentStateType, config: RunnableConfig) => {
+    let summary = s.summary;
+    let summaryCount = s.summaryCount ?? 0;
+    let compacted = false;
+    let compaction: CompactionRecord | undefined;
+
+    const contextWindow = getContextWindow();
+    if (contextWindow > 0) {
+      const plan = planCompaction({
+        messages: s.messages,
+        summary,
+        summaryCount,
+        contextWindow,
+        ratio: compactRatio,
+      });
+      if (plan) {
+        try {
+          const next = await summarizeMessages(
+            rawModel,
+            summary,
+            plan.messagesToSummarize,
+            summaryBudgetFor(contextWindow),
+          );
+          if (!next.trim()) throw new Error("摘要为空");
+          summary = next;
+          summaryCount = plan.cutoff;
+          compacted = true;
+          compaction = {
+            ts: new Date().toISOString(),
+            summarized: plan.messagesToSummarize.length,
+            remaining: s.messages.length - plan.cutoff,
+            summaryCount: plan.cutoff,
+          };
+        } catch {
+          // 摘要失败不阻断本轮：回退到未压缩视图，下一轮再尝试。
+          summary = s.summary;
+          summaryCount = s.summaryCount ?? 0;
+        }
+      }
+    }
+
+    const modelMessages = buildModelView(s.messages, summary, summaryCount);
     // 走流式接口：增量文本经 config 里的 token sink 逐段发出（对应协议 token 事件，前端"流式打字"），
     // chunk 聚合为完整回复，与最终存入消息的内容保持一致。
     const sink = tokenSinkOf(config);
     const chunks: unknown[] = [];
-    const stream = await boundLl.stream([...s.messages]);
+    const stream = await boundLl.stream(modelMessages);
     for await (const raw of stream) {
       chunks.push(raw);
       const content = (raw as AIMessageChunk).content;
@@ -84,7 +142,7 @@ function makeAgentNode(boundLl: Runnable<BaseMessage[], AIMessage>) {
     // 同时聚合文本与 tool_calls/toolCallChunks。
     const response = chunks.length
       ? ((chunks as AIMessageChunk[]).reduce((acc, c) => acc.concat(c)) as unknown as AIMessage)
-      : ((await boundLl.invoke([...s.messages])) as AIMessage);
+      : ((await boundLl.invoke(modelMessages)) as AIMessage);
     // 记录 agent 消息的完成时间；前端只给"没有工具调用的最终答复"展示时间。
     response.additional_kwargs = {
       ...(response.additional_kwargs ?? {}),
@@ -94,6 +152,9 @@ function makeAgentNode(boundLl: Runnable<BaseMessage[], AIMessage>) {
     return {
       messages: [response],
       pendingCalls: toolCalls.length ? toolCalls : undefined,
+      ...(compacted
+        ? { summary, summaryCount, compactions: [...(s.compactions ?? []), compaction!] }
+        : {}),
     };
   };
 }
@@ -315,6 +376,14 @@ async function executeToolsNode(
   return { messages: toolMessages, meta, approved: undefined };
 }
 
+/** 图构建选项（长会话压缩）。 */
+export interface BuildGraphOptions {
+  /** 当前模型的上下文窗口；返回 0 或缺省时不压缩。 */
+  getContextWindow?: () => number;
+  /** 触发压缩的比例，默认 0.75。 */
+  compactRatio?: number;
+}
+
 /**
  * 构建并编译 ReAct 审批图。
  *
@@ -327,6 +396,7 @@ async function executeToolsNode(
  *
  * @param model       任意 provider 的 chat model（mock/OpenAI 兼容/anthropic/ollama）。
  * @param checkpointer 持久化 checkpointer；缺省用内存版 {MemorySaver}（测试/临时场景）。
+ * @param opts        上下文窗口等压缩选项。
  * @returns 编译完成的图：`graph.stream(input, config)` 驱动一轮，config 需带
  *          `configurable.thread_id` 定位会话。
  *
@@ -342,7 +412,11 @@ async function executeToolsNode(
  * }
  * ```
  */
-export function buildGraph(model: BaseChatModel, checkpointer?: BaseCheckpointSaver) {
+export function buildGraph(
+  model: BaseChatModel,
+  checkpointer?: BaseCheckpointSaver,
+  opts?: BuildGraphOptions,
+) {
   // 把注册表里所有工具的 schema 绑给模型。mock 不校验；真实模型据此声明工具。
   // bindTools 在部分模型上可能未实现，未实现时回退到不带工具的原始模型。
   const tools = listTools().map((t) => ({
@@ -356,7 +430,15 @@ export function buildGraph(model: BaseChatModel, checkpointer?: BaseCheckpointSa
   ) as Runnable<BaseMessage[], AIMessage>;
 
   const graph = new StateGraph(AgentState)
-    .addNode("agent", makeAgentNode(boundLl))
+    .addNode(
+      "agent",
+      makeAgentNode(
+        boundLl,
+        model,
+        opts?.getContextWindow ?? (() => 0),
+        opts?.compactRatio,
+      ),
+    )
     .addNode("ask", askNode)
     .addNode("approve", approvalNode)
     .addNode("execute_tools", executeToolsNode)

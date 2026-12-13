@@ -1,4 +1,5 @@
 import type {
+  CompactResult,
   ContextStats,
   McpServerConfig,
   McpServerInfo,
@@ -185,6 +186,17 @@ export class AgentClient {
   }
 
   /**
+   * 手动压缩会话上下文（`/compact`）。
+   *
+   * @param sessionId 会话 id。
+   * @returns 摘要条数、保留条数与摘要文本。
+   */
+  compactSession(sessionId: string): Promise<CompactResult> {
+    // 压缩需要调用模型生成摘要，耗时与一次运行同类，不能用普通请求的 10 秒超时。
+    return this.request("session.compact", { sessionId }, AgentClient.RUN_TIMEOUT_MS) as Promise<CompactResult>;
+  }
+
+  /**
    * 取会话消息回放。
    *
    * @param sessionId 会话 id。
@@ -368,6 +380,10 @@ export class AgentClient {
     timeoutMs: number = AgentClient.REQUEST_TIMEOUT_MS,
   ): Promise<unknown> {
     return new Promise((resolve, reject) => {
+      if (!this.connected) {
+        reject(new Error("core 未连接"));
+        return;
+      }
       const id = ++this.seq;
       const timer =
         timeoutMs > 0

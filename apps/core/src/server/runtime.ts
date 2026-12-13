@@ -4,6 +4,7 @@ import { Command, REMOVE_ALL_MESSAGES } from "@langchain/langgraph";
 import type {
   ApprovalDecision,
   ChatItem,
+  CompactResult,
   ContextStats,
   ModelListResult,
   PendingAction,
@@ -17,7 +18,13 @@ import type {
 } from "@agent-platform/shared";
 
 import { buildGraph, EXEMPT_TOOLS_KEY, TOKEN_SINK_KEY, TOOL_SINK_KEY } from "../agent/graph";
-import { computeContextStats } from "../context";
+import type { CompactionRecord } from "../agent/state";
+import {
+  planForcedCompaction,
+  summarizeMessages,
+  summaryBudgetFor,
+} from "../agent/compaction";
+import { computeContextStats, contextWindowFor } from "../context";
 import { createChatModel } from "../providers/factory";
 import {
   loadConfig,
@@ -127,7 +134,10 @@ export class AgentRuntime {
   // 用当前 cfg 重建模型与编译图（checkpointer 不变，会话保留）。
   private rebuildGraph(): void {
     const model = createChatModel(this.config.current);
-    this.graph = buildGraph(model, new BunSqliteCheckpointer(this.db));
+    this.graph = buildGraph(model, new BunSqliteCheckpointer(this.db), {
+      // 模型列表返回过真实窗口就用缓存，否则按模型名推断；每次运行读取最新值。
+      getContextWindow: () => this.config.contextWindow() ?? contextWindowFor(this.cfg.model),
+    });
   }
 
   // 关闭数据库连接（测试/退出时调用）。
@@ -229,7 +239,12 @@ export class AgentRuntime {
     this.sessions.upsert(meta);
     await this.graph.updateState(
       { configurable: { thread_id: meta.id } },
-      { messages: kept, context: { workspace: source.workspace } },
+      {
+        messages: kept,
+        context: { workspace: source.workspace },
+        summary: undefined,
+        summaryCount: 0,
+      },
     );
     return meta;
   }
@@ -258,6 +273,9 @@ export class AgentRuntime {
         messages: [new RemoveMessage({ id: REMOVE_ALL_MESSAGES }), ...all.slice(0, from)],
         pendingCalls: undefined,
         approved: undefined,
+        summary: undefined,
+        summaryCount: 0,
+        compactions: [],
       },
     );
   }
@@ -295,7 +313,38 @@ export class AgentRuntime {
   async messages(sessionId: string): Promise<ChatItem[]> {
     const gs = await this.graph.getState({ configurable: { thread_id: sessionId } });
     // 空会话没有任何 checkpoint，values.messages 通道未初始化，须默认成空数组。
-    return ((gs.values.messages ?? []) as BaseMessage[]).map(serializeMessage);
+    const items = ((gs.values.messages ?? []) as BaseMessage[]).map(serializeMessage);
+    // 压缩记录按事件时间插入消息流：压缩后位于末尾，之后的新消息自然排在其后。
+    const records = ((gs.values.compactions ?? []) as CompactionRecord[])
+      .slice()
+      .sort((a, b) => a.ts.localeCompare(b.ts));
+    if (records.length > 0) {
+      for (const record of records) {
+        const item: ChatItem = {
+          role: "system",
+          content: `上下文已压缩：${record.summarized} 条历史消息并入摘要，保留最近 ${record.remaining} 条`,
+          ts: record.ts,
+        };
+        const eventTime = Date.parse(record.ts);
+        const index = items.findIndex((m) => {
+          const messageTime = m.ts ? Date.parse(m.ts) : Number.NaN;
+          return Number.isFinite(messageTime) && Number.isFinite(eventTime) && messageTime > eventTime;
+        });
+        items.splice(index === -1 ? items.length : index, 0, item);
+      }
+      return items;
+    }
+
+    // 兼容启用压缩事件记录之前的旧会话：在末尾提示此前已被压缩的历史。
+    const summary = gs.values.summary as string | undefined;
+    const summaryCount = Math.min(Number(gs.values.summaryCount ?? 0), items.length);
+    if (summaryCount > 0 && summary?.trim()) {
+      items.push({
+        role: "system",
+        content: `上下文已压缩：此前 ${summaryCount} 条消息已并入摘要`,
+      });
+    }
+    return items;
   }
 
   /**
@@ -336,6 +385,65 @@ export class AgentRuntime {
   }
 
   /**
+   * 手动压缩会话上下文（`/compact`）：不受自动阈值限制，保留最近若干条消息。
+   *
+   * @param sessionId 会话 id。
+   * @returns 本次摘要条数、保留条数与摘要文本。
+   * @throws 会话运行中、等待审批/回答，或摘要生成失败时抛错。
+   */
+  async compactContext(sessionId: string): Promise<CompactResult> {
+    this.mustGet(sessionId);
+    if (this.running.has(sessionId)) throw new Error("会话正在运行，请先停止后再压缩");
+    if (await this.pendingAction(sessionId)) {
+      throw new Error("会话正在等待审批/回答，请先处理后再压缩");
+    }
+
+    const config = { configurable: { thread_id: sessionId } };
+    const gs = await this.graph.getState(config);
+    const messages = (gs.values.messages ?? []) as BaseMessage[];
+    const previous = gs.values.summary as string | undefined;
+    const summaryCount = Number(gs.values.summaryCount ?? 0);
+    const plan = planForcedCompaction(messages, summaryCount);
+    if (!plan) {
+      return {
+        summarized: 0,
+        remaining: Math.max(0, messages.length - summaryCount),
+        summaryCount,
+        summary: previous ?? "",
+      };
+    }
+
+    const model = createChatModel(this.config.current);
+    const window = this.config.contextWindow() ?? contextWindowFor(this.cfg.model);
+    const summary = await summarizeMessages(
+      model,
+      previous,
+      plan.messagesToSummarize,
+      summaryBudgetFor(window),
+    );
+    if (!summary.trim()) throw new Error("摘要生成失败，请稍后重试");
+    const summarized = plan.messagesToSummarize.length;
+    const remaining = messages.length - plan.cutoff;
+    const record: CompactionRecord = {
+      ts: new Date().toISOString(),
+      summarized,
+      remaining,
+      summaryCount: plan.cutoff,
+    };
+    await this.graph.updateState(config, {
+      summary,
+      summaryCount: plan.cutoff,
+      compactions: [...(gs.values.compactions ?? []), record],
+    });
+    return {
+      summarized,
+      remaining,
+      summaryCount: plan.cutoff,
+      summary,
+    };
+  }
+
+  /**
    * 当前会话的上下文占用估算（`context.get` 的数据源）。
    *
    * 统计消息、绑定给模型的工具定义与系统提示（当前为空）的 token 占比。
@@ -347,17 +455,22 @@ export class AgentRuntime {
     this.mustGet(sessionId);
     const gs = await this.graph.getState({ configurable: { thread_id: sessionId } });
     const messages = (gs.values.messages ?? []) as BaseMessage[];
+    const summary = gs.values.summary as string | undefined;
+    const summaryCount = Number(gs.values.summaryCount ?? 0);
+    // 压缩后模型只看「摘要 + 最近消息」，统计口径保持一致。
+    const effective = messages.slice(Math.max(0, summaryCount));
     // 模型列表若返回过 context_window 就直接用，否则按模型名推断。
     const contextWindow = this.config.contextWindow();
     return computeContextStats({
       sessionId,
       model: this.cfg.model,
-      messages: messages.map(messageText),
+      messages: effective.map(messageText),
       tools: listToolInfo().map((t) => ({
         name: t.name,
         description: t.description,
         parameters: t.parameters,
       })),
+      systemPrompt: summary ? `对话摘要：${summary}` : "",
       contextWindow,
     });
   }

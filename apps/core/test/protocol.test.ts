@@ -95,6 +95,13 @@ describe("WS 协议校验", () => {
     expect(zRequest.safeParse({ id: 19, method: "context.get", params: {} }).success).toBe(false);
   });
 
+  it("session.compact 需要 sessionId", () => {
+    expect(
+      zRequest.safeParse({ id: 20, method: "session.compact", params: { sessionId: "s1" } }).success,
+    ).toBe(true);
+    expect(zRequest.safeParse({ id: 21, method: "session.compact", params: {} }).success).toBe(false);
+  });
+
   it("session.pending 需要 sessionId", () => {
     expect(
       zRequest.safeParse({ id: 181, method: "session.pending", params: { sessionId: "s1" } }).success,
