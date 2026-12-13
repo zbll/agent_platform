@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { McpManager } from "../src/mcp/manager";
 import { getTool, listTools } from "../src/tools/registry";
 import { AgentRuntime } from "../src/server/runtime";
-import { loadConfig } from "../src/config";
+import { loadConfig, readConfigFile } from "../src/config";
 // 副作用导入：注册内置工具（保证注册表基态一致）
 import "../src/tools/registerBuiltins";
 
@@ -76,9 +76,15 @@ describe("MCP 集成（stdio）", () => {
         expect(st[0]).toMatchObject({ name: "echo", status: "connected" });
         expect(getTool("echo_echo")).toBeDefined();
 
+        const saved = readConfigFile(cfgPath);
+        expect(Object.keys(saved.mcp?.servers ?? {})).toEqual(["echo"]);
+        expect(saved.mcp?.servers?.echo?.command).toBe("bun");
+        expect(saved.mcp?.servers?.echo?.args).toEqual([ECHO_SCRIPT]);
+
         await rt.applyMcpConfig({}, { configPath: cfgPath });
         expect(getTool("echo_echo")).toBeUndefined();
         expect(rt.mcpList()).toEqual([]);
+        expect(readConfigFile(cfgPath).mcp?.servers ?? {}).toEqual({});
       } finally {
         rt.close();
       }
