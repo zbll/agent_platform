@@ -23,6 +23,7 @@ bun run shell             # 启动 Tauri 桌面壳（需 Rust + MSVC Build Tools
 bun run shell:portable    # 打包便携版 exe（自动编译 sidecar 并放到 exe 同目录）
 bun run shell:build       # 打包 MSI 安装包（需 GitHub 下载 WiX）
 bun run shell:build:nsis  # 打包 NSIS 安装包（需能下载/解压 NSIS）
+bun run shell:mac         # 打包 macOS .app 便携 zip + .dmg（需在 macOS 上执行）
 bun run outputs           # 把已有安装包收集到根目录 outputs/
 bun run sidecar           # 编译 core 为单文件 sidecar（apps/core/dist/agent-core）
 bun --cwd apps/core script/smoke.mjs             # mock 审批闭环冒烟
@@ -30,7 +31,9 @@ bun --cwd apps/core script/smoke.mjs             # mock 审批闭环冒烟
 
 ## 发版
 
-每个版本必须产出三类 Windows x64 产物，缺一不可：
+每个版本必须产出 Windows x64 三类产物与 macOS 两类产物，全部上传到同一个 GitHub Release，缺一不可。
+
+Windows x64（在 Windows 上执行）：
 
 ```bash
 bun run shell:portable    # 便携版 exe + sidecar；两个 exe 打成 agent-platform-<ver>-windows-x64-portable.zip
@@ -38,8 +41,16 @@ bun run shell:build       # MSI 安装包
 bun run shell:build:nsis  # NSIS setup.exe
 ```
 
-- 产物统一收集到仓库根目录 `outputs/`；只上传版本号与本次版本一致的产物，不要带上一版残留。
-- 计算三类产物的 SHA256，连同版本说明一起上传到同一个 GitHub Release。
+macOS（在 macOS 上执行，默认当前机器架构）：
+
+```bash
+bun run shell:mac                                 # .dmg + agent-platform-<ver>-macos-<arm64|x64>.zip
+MAC_TARGET=x86_64-apple-darwin bun run shell:mac  # 在 Apple Silicon 上交叉构建 Intel 版（需先 rustup target add）
+```
+
+- 产物统一收集到仓库根目录 `outputs/`；Windows 与 macOS 产物都要上传，只上传版本号与本次版本一致的产物，不要带上一版残留。
+- 计算各产物（含 macOS 的 `.dmg` 与 `.app` zip）的 SHA256，连同版本说明一起上传到同一个 GitHub Release。
+- 未配置 Developer ID 证书时 macOS 产物为 ad-hoc 签名，首次启动需右键「打开」（或 `xattr -dr com.apple.quarantine`）。
 - 版本号需同步：根 `package.json`、`apps/core`、`apps/desktop`、`packages/shared`、`tauri.conf.json`、`Cargo.toml`，再跑 `bun install` 更新 `bun.lock`。
 
 provider 默认由环境变量配置：`AGENT_MODEL_PROVIDER`（mock/openai-compatible/anthropic/ollama）、`AGENT_MODEL_NAME`、`AGENT_BASE_URL`、`AGENT_DB_PATH`。也可在前端**设置页**保存到 `~/.agent-platform/config.toml`（优先级 环境变量 > 配置文件 > 默认值）。API key 不再从环境变量读取，改为在设置页填入、**加密落盘**（AES-GCM 存 `api_key_enc`，主密钥在 `~/.agent-platform/secret.key`）。联网搜索同样在设置页「搜索」配置（`[search]`；Tavily key 加密存 `api_key_enc`），环境变量 `AGENT_SEARCH_PROVIDER` / `TAVILY_API_KEY` 可覆盖。`AGENT_WS_TOKEN` 设置后 WS 握手需带同一 token（查询参数或 `x-agent-token` 头），供桌面壳注入；未设置时不校验（本机开发）。

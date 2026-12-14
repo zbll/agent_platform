@@ -56,8 +56,12 @@ jobs:
         run: bun run e2e
 
   rust:
-    name: rust
-    runs-on: windows-latest
+    name: rust (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
     steps:
       - uses: actions/checkout@v7
 

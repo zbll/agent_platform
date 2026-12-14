@@ -11,6 +11,15 @@
 - macOS / Linux 桌面壳实机验收
 - anthropic / ollama provider 实测
 
+### Added
+
+- macOS 发版产物：新增 `bun run shell:mac`，在 macOS 上打包 `.dmg` 与 `.app` 便携 zip（`agent-platform-<ver>-macos-<arm64|x64>.zip`）；sidecar 按 darwin target triple 编译，`MAC_TARGET` 可交叉构建 Intel 版。
+- CI 的 Rust 检查增加 macOS 任务（windows-latest + macos-latest）。
+
+### Changed
+
+- Tauri `bundle.targets` 改为 `all`，安装包格式由脚本显式指定：Windows 仍分别产出 MSI / NSIS，macOS 产出 .app / .dmg。
+
 ## [0.2.0] - 2026-12-13
 
 新增联网搜索、文档产出、MCP 远端接入、首次启动引导与长会话压缩。
