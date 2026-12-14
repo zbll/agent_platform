@@ -17,6 +17,7 @@
 | [Bun](https://bun.sh/) | 1.4.5+ | 运行 core、测试、构建 sidecar |
 | [Rust](https://rustup.rs/) | 1.100.1（见 `rust-toolchain.toml`） | 仅桌面壳需要 |
 | Visual Studio Build Tools | 2022，含 C++ 工作负载 | 仅 Windows 桌面壳需要 |
+| Xcode Command Line Tools | 最新版 | 仅 macOS 桌面壳需要 |
 | WebView2 | Windows 11 自带 | 仅桌面壳需要 |
 
 首次 clone 后：

@@ -345,7 +345,7 @@ agent_platform/
 │   │   └── package.json
 │   └── desktop/               # Tauri 壳
 │       ├── src-tauri/         # Rust：窗口、sidecar 启停、token 注入
-│       ├── script/            # prepare-sidecar：编译并复制 externalBin
+│       ├── script/            # sidecar 编译复制（prepare-sidecar）与产物收集（collect-outputs / build-mac）
 │       └── src/               # React + Vite 前端（设置页拆在 components/settings/）
 ├── packages/
 │   └── shared/                # 共享 TS 类型 + Zod 协议 schema（core 与 desktop 共用）
@@ -374,9 +374,9 @@ agent_platform/
 |---|---|---|
 | **M1 核心 loop（纯 bun，无 UI）** | Provider 抽象 + chat 节点 + react 子图 + 1 个工具（`web_fetch`）+ MemorySaver + 本地 WS 服务与协议 | 命令行 `bun run core` 起服务；用 curl/ws 客户端发消息，能看到 token 流与工具调用；`interrupt` 后可 resume |
 | **M2 可用的 agent** | 真实 provider 接入（`@langchain/openai`/`anthropic`/`ollama`，OpenAI 兼容已用 DeepSeek 验证）；`BunSqliteCheckpointer`（bun:sqlite）+ 会话索引；跨实例/重启恢复测试；配置 TOML 化 + MCP v1（stdio） | 多会话持久化可恢复；审批流程完整；核心单测+图集成测试过 |
-| **M3 桌面壳 + UI** | Tauri 工程搭建；前端会话列表/聊天/工具卡片/审批抽屉；sidecar 打包链路（壳、临时端口、token 注入已完成；0.2.0 已产出便携版、MSI 与 NSIS，干净机器验收待做） | 双击 .app 能完成一轮"搜索→汇总→写文件"全流程 |
+| **M3 桌面壳 + UI** | Tauri 工程搭建；前端会话列表/聊天/工具卡片/审批抽屉；sidecar 打包链路（壳、临时端口、token 注入已完成；0.2.0 已产出便携版、MSI 与 NSIS，macOS 侧 `shell:mac` 产出 .dmg 与 .app zip，干净机器验收待做） | 双击 .app 能完成一轮"搜索→汇总→写文件"全流程 |
 | **M4 生态扩展** | 多套 provider 配置档 + 模型在聊天右下角选择；MCP 服务启用/停用；AskUser/澄清；会话级免审批；MCP http/sse 与 `.mcp.json`、web_search、doc_read/doc_transform、首次启动引导、长会话压缩与 `/compact`（均已实现） | 多档切换 / 模型选择 / 启停 / 远端 MCP / 搜索与文档产出可用 |
-| **M5 发布** | 打包、签名（必要时公证）、更新通道、首次引导（配 key/工作区）；0.2.0 已提供便携版、MSI 与 NSIS | 干净机器可安装即用 |
+| **M5 发布** | 打包、签名（必要时公证）、更新通道、首次引导（配 key/工作区）；0.2.0 已提供 Windows 便携版、MSI 与 NSIS，macOS 提供 .dmg 与 .app zip | 干净机器可安装即用 |
 
 ---
 

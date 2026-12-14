@@ -40,6 +40,7 @@ export function ProfileEditDialog(props: ProfileEditDialogProps) {
   const [checkMsg, setCheckMsg] = useState<{ kind: "ok" | "err"; text: string } | null>(null);
 
   // 切换编辑目标时清空上次的检查结果
+  // biome-ignore lint/correctness/useExhaustiveDependencies: profileEdit 只作"切换编辑目标"的触发器
   useEffect(() => {
     setCheckMsg(null);
   }, [profileEdit]);

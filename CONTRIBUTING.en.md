@@ -19,6 +19,7 @@ guaranteed. Please keep changes scoped and include tests or reproduction steps w
 | [Bun](https://bun.sh/) | 1.4.5+ | Runs the core, tests, and sidecar builds |
 | [Rust](https://rustup.rs/) | 1.100.1 (see `rust-toolchain.toml`) | Desktop shell only |
 | Visual Studio Build Tools | 2022 with the C++ workload | Windows desktop shell only |
+| Xcode Command Line Tools | Latest | macOS desktop shell only |
 | WebView2 | Bundled with Windows 11 | Desktop shell only |
 
 After the first clone:

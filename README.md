@@ -31,10 +31,11 @@ bun run check      # typecheck + lint + test
 bun run e2e        # Playwright 端到端（首次先 bun run e2e:install）
 bun run core       # 启动 core WS 服务（默认 127.0.0.1:8765，provider=mock 无需 key）
 bun run desktop    # 启动前端 dev server（http://localhost:5173）
-bun run shell      # 启动 Tauri 桌面壳（需 Rust + MSVC Build Tools；自动编译 sidecar）
+bun run shell      # 启动 Tauri 桌面壳（需 Rust；Windows 另需 MSVC Build Tools；自动编译 sidecar）
 bun run shell:portable # 打包便携版（release exe + sidecar）
 bun run shell:build # 打包 MSI 安装包（首次需能访问 GitHub 下载 WiX）
 bun run shell:build:nsis # 打包 NSIS 安装包（需能下载/解压 NSIS）
+bun run shell:mac    # 打包 macOS .app 便携 zip + .dmg（需在 macOS 上执行）
 bun run outputs      # 把已有安装包收集到根目录 outputs/
 ```
 
@@ -148,7 +149,9 @@ bun run shell:build     # MSI 安装包（需能访问 GitHub 下载 WiX）
 bun run shell:build:nsis # NSIS 安装包（需能下载/解压 NSIS，受限网络见下方镜像）
 ```
 
-发版时三类 Windows x64 产物都要构建并上传到同一个 Release：
+发版时 Windows x64 三类产物与 macOS 两类产物都要构建并上传到同一个 Release（各自在对应平台上构建）。
+
+Windows x64：
 
 ```bash
 bun run shell:portable    # 便携版；把 outputs/portable 下两个 exe 打成 agent-platform-<ver>-windows-x64-portable.zip
@@ -156,7 +159,15 @@ bun run shell:build       # MSI
 bun run shell:build:nsis  # NSIS setup.exe
 ```
 
-产物统一收集到 `outputs/`。上传前核对文件名版本号，并计算各产物的 SHA256；不要带上一版本残留的安装包。
+macOS（在 macOS 上执行，默认当前机器架构）：
+
+```bash
+bun run shell:mac         # .dmg + agent-platform-<ver>-macos-<arm64|x64>.zip
+MAC_TARGET=x86_64-apple-darwin bun run shell:mac  # 在 Apple Silicon 上交叉构建 Intel 版（需 rustup target add）
+```
+
+产物统一收集到 `outputs/`；Windows 与 macOS 产物都上传到该 Release。上传前核对文件名版本号，并计算各产物的 SHA256；不要带上一版本残留的安装包。
+未配置 Developer ID 证书时 macOS 产物为 ad-hoc 签名，首次启动需右键「打开」（或 `xattr -dr com.apple.quarantine`）。
 
 壳侧流程（`apps/desktop/src-tauri/src/lib.rs`）：生成随机 token → 以 sidecar 拉起
 `agent-core`（`AGENT_WS_TOKEN` 走环境变量、`AGENT_PORT=0` 用系统分配端口）→ 从 sidecar
@@ -227,6 +238,7 @@ AGENT_WS_TOKEN=your-token ./apps/core/dist/agent-core
 - [x] M4 文档工具（`doc_read` / `doc_transform`）与首次启动引导
 - [x] M4 长会话自动压缩 + `/compact` 手动压缩（压缩记录按触发位置展示）
 - [x] M5 0.2.0 发布：Windows x64 便携版 / MSI / NSIS
+- [x] M5 macOS 发版产物：`bun run shell:mac` 产出 .dmg 与 .app 便携 zip
 - [ ] M3 剩余：干净机器安装包验收（MSI 与 NSIS 已产出）
 - [ ] M5 剩余：代码签名、自动更新、macOS/Linux 实机验收
 

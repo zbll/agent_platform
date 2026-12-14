@@ -103,8 +103,7 @@ export function useSettings({
     return () => {
       alive = false;
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open]);
+  }, [open, getConfig, getMcp, getSearch]);
 
   /* ---------------- 模型配置档 ---------------- */
 

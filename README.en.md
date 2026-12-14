@@ -36,6 +36,7 @@ bun run shell      # start the Tauri shell (needs Rust + MSVC Build Tools; build
 bun run shell:portable # portable build (release exe + sidecar)
 bun run shell:build # build the MSI installer (needs GitHub access for WiX)
 bun run shell:build:nsis # build the NSIS installer (needs NSIS download/extraction)
+bun run shell:mac    # macOS build: .app zip + .dmg (run on macOS)
 bun run outputs      # copy existing installers to the root outputs/ directory
 ```
 
@@ -163,8 +164,8 @@ bun script/deepseek-smoke.ts
 
 ### Desktop shell (M3)
 
-Requires Rust (stable-msvc) and the C++ workload from Visual Studio Build Tools; WebView2 ships
-with Windows 11.
+Requires Rust (stable); Windows additionally needs the C++ workload from Visual Studio Build Tools
+(WebView2 ships with Windows 11), macOS needs the Xcode Command Line Tools.
 
 ```bash
 bun run shell           # tauri dev: build the sidecar, then start Vite and the Tauri window
@@ -174,7 +175,10 @@ bun run shell:build:nsis # NSIS installer (needs NSIS download/extraction; see m
 bun run outputs          # copy existing installers to the root outputs/ directory
 ```
 
-Every release must build all three Windows x64 artifacts and upload them to the same GitHub Release:
+Every release must build all three Windows x64 artifacts and both macOS artifacts (each on its own
+platform) and upload everything to the same GitHub Release.
+
+Windows x64:
 
 ```bash
 bun run shell:portable    # portable; zip the two exes in outputs/portable as agent-platform-<ver>-windows-x64-portable.zip
@@ -182,9 +186,18 @@ bun run shell:build       # MSI
 bun run shell:build:nsis  # NSIS setup.exe
 ```
 
-Artifacts are collected into `outputs/`. Check that each filename carries the current version and
-compute SHA256 for every artifact before uploading; never attach installers left over from the
-previous version.
+macOS (run on macOS; host architecture by default):
+
+```bash
+bun run shell:mac         # .dmg + agent-platform-<ver>-macos-<arm64|x64>.zip
+MAC_TARGET=x86_64-apple-darwin bun run shell:mac  # cross-build Intel on Apple Silicon (needs rustup target add)
+```
+
+Artifacts are collected into `outputs/`; upload both the Windows and macOS artifacts to that
+release. Check that each filename carries the current version and compute SHA256 for every artifact
+before uploading; never attach installers left over from the previous version. Without a Developer
+ID certificate, macOS artifacts are ad-hoc signed and need right-click → Open on first launch (or
+`xattr -dr com.apple.quarantine`).
 
 Shell flow (`apps/desktop/src-tauri/src/lib.rs`): generate a random token → spawn `agent-core` as
 a sidecar (`AGENT_WS_TOKEN` via env, `AGENT_PORT=0` for an OS-assigned port) → parse the actual
@@ -254,6 +267,7 @@ bundled runtime or an absolute path.
 - [x] M4 document tools (`doc_read` / `doc_transform`) and first-run onboarding
 - [x] M4 long-session auto-compaction + `/compact` (records shown at the trigger position)
 - [x] M5 0.2.0 release: Windows x64 portable / MSI / NSIS
+- [x] M5 macOS release artifacts: `bun run shell:mac` (.dmg + .app zip)
 - [ ] M3 remaining: clean-machine installer acceptance (MSI and NSIS built)
 - [ ] M5 remaining: code signing, auto-update, macOS/Linux acceptance
 

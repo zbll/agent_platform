@@ -78,6 +78,7 @@ export function ConversationView({
   }, []);
 
   // 新内容/流式追加时滚动到底部。
+  // biome-ignore lint/correctness/useExhaustiveDependencies: 依赖项只作"内容变化"的触发器，滚动逻辑不读取它们的值
   useEffect(() => {
     const el = listRef.current;
     if (el) el.scrollTop = el.scrollHeight;

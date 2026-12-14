@@ -21,6 +21,10 @@ if (!triple) {
   console.error(`[assemble-portable] 不支持的平台: ${key}`);
   process.exit(1);
 }
+if (process.platform === "darwin") {
+  console.error("[assemble-portable] macOS 请用 bun run shell:mac 产出 .app / .dmg；便携版仅用于 Windows");
+  process.exit(1);
+}
 
 const exe = process.platform === "win32" ? ".exe" : "";
 const desktopDir = resolve(import.meta.dirname, "..");
