@@ -82,7 +82,7 @@ describe("配置文件", () => {
   });
 
   it("解析 .mcp.json：类型推断、环境变量展开与 http 字段", () => {
-    const ref = (name: string) => "$" + "{" + name + "}";
+    const ref = (name: string) => `\${${name}}`;
     const servers = parseMcpJson(
       JSON.stringify({
         mcpServers: {

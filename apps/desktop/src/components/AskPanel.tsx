@@ -26,6 +26,7 @@ export function AskPanel({ action, onAnswer }: AskPanelProps) {
   const question = open && "question" in action! ? action.question : "";
   const options = open && "options" in action! ? action.options : undefined;
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: action 只作"新问题到达"的触发器，回调体内不需要读它
   useEffect(() => {
     setText("");
   }, [action]);

@@ -73,6 +73,7 @@ export function ModelPicker({
 
   // 当前生效配置档变化时，从它的 Base URL 拉一次模型列表。
   // 只依赖配置维度：切换会话不会重新拉取模型列表。
+  // biome-ignore lint/correctness/useExhaustiveDependencies: configRevision 只作"配置档被修改"的触发器
   useEffect(() => {
     if (!provider) {
       setModels([]);
@@ -99,6 +100,7 @@ export function ModelPicker({
 
   // 配置档（模型/Key）变化后上下文窗口可能变化，重拉一次占用统计；
   // 会话切换由 switchSession 自己取 context，不在这里重复请求。
+  // biome-ignore lint/correctness/useExhaustiveDependencies: configRevision 只作"配置档被修改"的触发器
   useEffect(() => {
     refreshContextRef.current();
   }, [configRevision]);
