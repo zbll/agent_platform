@@ -307,6 +307,8 @@ graph TB
 | `config.getSearch` / `config.saveSearch` | — / `{ provider, apiKey? }` | 读取 / 保存搜索源与 Tavily key（加密落盘，key 不回传） |
 | `models.list` | `{ provider, baseUrl?, profileName?, apiKey? }` | 拉取模型名列表与 provider 返回的上下文窗口（`context_window` 等字段）；`apiKey` 用于设置页校验尚未保存的 key，优先于该档已存 key |
 | `mcp.list` / `mcp.set` | — / `{ servers }` | 查询状态 / 替换 `[mcp.servers]` 并重连 |
+| `skill.list` / `skill.get` | — / `{ name }` | 列出 skill / 读取单个 skill 的完整手册正文 |
+| `skill.create` / `skill.delete` | `{ name, content }` / `{ name }` | 创建（或覆盖）/ 删除 skill；写入 `~/.agent-platform/skills/<name>/SKILL.md` 并重建图热加载 |
 
 后端 → 前端（事件流）：
 

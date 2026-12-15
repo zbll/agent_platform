@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { Cpu, Palette, Plug, Search } from "lucide-react";
+import { Cpu, Palette, Plug, Search, Sparkles } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -18,10 +18,13 @@ import type {
   ProviderConfig,
   ProviderProfile,
   SearchConfig,
+  SkillInfo,
 } from "@agent-platform/shared";
 import { ModelPane } from "./settings/ModelPane";
 import { McpPane } from "./settings/McpPane";
 import { SearchPane } from "./settings/SearchPane";
+import { SkillEditDialog } from "./settings/SkillEditDialog";
+import { SkillPane } from "./settings/SkillPane";
 import { ThemePane } from "./settings/ThemePane";
 import { ProfileEditDialog } from "./settings/ProfileEditDialog";
 import { McpEditDialog } from "./settings/McpEditDialog";
@@ -49,6 +52,10 @@ interface SettingsDialogProps {
   saveMcp: (servers: Record<string, McpServerConfig>) => Promise<McpServerInfo[]>;
   getSearch: () => Promise<SearchConfig>;
   saveSearch: (provider: "bing" | "tavily", apiKey?: string) => Promise<SearchConfig>;
+  listSkills: () => Promise<SkillInfo[]>;
+  getSkill: (name: string) => Promise<SkillInfo>;
+  createSkill: (name: string, content: string) => Promise<SkillInfo>;
+  deleteSkill: (name: string) => Promise<null>;
 }
 
 /**
@@ -69,6 +76,10 @@ export function SettingsDialog(props: SettingsDialogProps) {
     saveMcp,
     getSearch,
     saveSearch,
+    listSkills,
+    getSkill,
+    createSkill,
+    deleteSkill,
   } = props;
   const {
     tab,
@@ -99,7 +110,26 @@ export function SettingsDialog(props: SettingsDialogProps) {
     patchMcpDraft,
     saveMcpEdit,
     deleteMcpEdit,
-  } = useSettings({ open, getConfig, saveProfiles, getMcp, saveMcp, getSearch, saveSearch });
+    skillRows,
+    skillEdit,
+    setSkillEdit,
+    openSkillEdit,
+    patchSkillDraft,
+    saveSkillEdit,
+    deleteSkillEdit,
+  } = useSettings({
+    open,
+    getConfig,
+    saveProfiles,
+    getMcp,
+    saveMcp,
+    getSearch,
+    saveSearch,
+    listSkills,
+    getSkill,
+    createSkill,
+    deleteSkill,
+  });
 
   const navItem = (target: SettingsTab, label: string, icon: ReactNode) => (
     <button
@@ -129,6 +159,7 @@ export function SettingsDialog(props: SettingsDialogProps) {
               {navItem("model", "模型", <Cpu className="size-3.5" />)}
               {navItem("search", "搜索", <Search className="size-3.5" />)}
               {navItem("mcp", "MCP 服务", <Plug className="size-3.5" />)}
+              {navItem("skill", "技能", <Sparkles className="size-3.5" />)}
               {navItem("appearance", "外观", <Palette className="size-3.5" />)}
             </nav>
 
@@ -163,6 +194,15 @@ export function SettingsDialog(props: SettingsDialogProps) {
                   onProviderChange={setSearchProvider}
                   onApiKeyChange={setSearchApiKey}
                   onSave={() => void saveSearchSettings()}
+                />
+              )}
+
+              {tab === "skill" && (
+                <SkillPane
+                  skills={skillRows}
+                  busy={busy}
+                  onEdit={openSkillEdit}
+                  onAdd={() => openSkillEdit("")}
                 />
               )}
 
@@ -205,6 +245,15 @@ export function SettingsDialog(props: SettingsDialogProps) {
         onSave={() => void saveMcpEdit()}
         onDelete={() => void deleteMcpEdit()}
         onClose={() => setMcpEdit(null)}
+      />
+
+      <SkillEditDialog
+        skillEdit={skillEdit}
+        busy={busy}
+        onPatchDraft={patchSkillDraft}
+        onSave={() => void saveSkillEdit()}
+        onDelete={() => void deleteSkillEdit()}
+        onClose={() => setSkillEdit(null)}
       />
     </>
   );

@@ -13,6 +13,8 @@
 
 ### Added
 
+- 技能（skill）动态加载：把 `~/.agent-platform/skills/<name>/SKILL.md` 里的操作手册注册成轻量工具 `skill_<name>`，模型调用时才把全文放进上下文（常驻的只有一行 description），减少固定上下文占用；协议新增 `skill.list`/`skill.get`/`skill.create`/`skill.delete`，设置页新增「技能」面板可视化创建/编辑/删除。
+- 内置技能 `create-skill`（AI 辅助创建技能）：用户想在对话里沉淀新技能时，模型调用它按指引澄清需求、写 SKILL.md，再调 `create_skill` 工具（risk medium 走审批）落盘并热注册；内置技能只读、设置页标「内置」、不可编辑删除。
 - macOS 发版产物：新增 `bun run shell:mac`，在 macOS 上打包 `.dmg` 与 `.app` 便携 zip（`agent-platform-<ver>-macos-<arm64|x64>.zip`）；sidecar 按 darwin target triple 编译，`MAC_TARGET` 可交叉构建 Intel 版。
 - CI 的 Rust 检查增加 macOS 任务（windows-latest + macos-latest）。
 

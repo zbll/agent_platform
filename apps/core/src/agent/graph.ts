@@ -68,6 +68,17 @@ function exemptToolsOf(config: RunnableConfig): ExemptTools | undefined {
 }
 
 /**
+ * 创建 skill 的回调，经 config 逐 run 传入（供 `create_skill` 工具落盘新技能）。
+ * 未注入时工具会报错（如测试场景）。
+ */
+export const CREATE_SKILL_KEY = "agentPlatformCreateSkill";
+type CreateSkill = (name: string, content: string) => { name: string; description: string };
+
+function createSkillOf(config: RunnableConfig): CreateSkill | undefined {
+  return config.configurable?.[CREATE_SKILL_KEY] as CreateSkill | undefined;
+}
+
+/**
  * 构建 agent 节点：让模型基于历史消息生成回复或工具调用。
  *
  * 上下文占用超过窗口阈值时，先调用未绑定工具的模型把较早消息压缩成摘要，
@@ -181,7 +192,7 @@ async function approvalNode(
   config: RunnableConfig,
 ): Promise<Partial<AgentStateType>> {
   const calls = s.pendingCalls ?? [];
-  const toolCtx: ToolContext = { workspace: s.context?.workspace };
+  const toolCtx: ToolContext = { workspace: s.context?.workspace, createSkill: createSkillOf(config) };
   const exempt = exemptToolsOf(config);
 
   // 拆成「本会话已免审批」与「需要询问」两组，前者直接放行、不挂起。
@@ -343,7 +354,7 @@ async function executeToolsNode(
   config: RunnableConfig,
 ): Promise<Partial<AgentStateType>> {
   const calls = s.approved ?? [];
-  const ctx: ToolContext = { workspace: s.context?.workspace };
+  const ctx: ToolContext = { workspace: s.context?.workspace, createSkill: createSkillOf(config) };
   const toolMessages: BaseMessage[] = [];
   const meta: AgentMeta[] = [];
   const emitTool = toolSinkOf(config);

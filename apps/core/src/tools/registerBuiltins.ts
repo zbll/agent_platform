@@ -16,3 +16,4 @@ import "./builtin/fileRead";
 import "./builtin/docRead";
 import "./builtin/docTransform";
 import "./builtin/askUser";
+import "./builtin/createSkill";

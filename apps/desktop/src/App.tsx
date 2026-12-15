@@ -77,6 +77,10 @@ export default function App() {
           saveMcp={agent.saveMcpServers}
           getSearch={agent.getSearchConfig}
           saveSearch={agent.saveSearchConfig}
+          listSkills={agent.listSkills}
+          getSkill={agent.getSkill}
+          createSkill={agent.createSkill}
+          deleteSkill={agent.deleteSkill}
         />
         <OnboardingDialog
           open={showOnboarding}

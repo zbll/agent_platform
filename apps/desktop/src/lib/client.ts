@@ -11,6 +11,7 @@ import type {
   SearchConfig,
   ServerEvent,
   SessionMeta,
+  SkillInfo,
 } from "@agent-platform/shared";
 
 // WS 协议客户端：core 的 JSON-RPC 请求/响应 + 事件流，封装成 Promise API。
@@ -361,6 +362,43 @@ export class AgentClient {
    */
   mcpSet(servers: Record<string, McpServerConfig>): Promise<McpServerInfo[]> {
     return this.request("mcp.set", { servers }) as Promise<McpServerInfo[]>;
+  }
+
+  /**
+   * 列出全部 skill（不含正文）。
+   *
+   * @returns skill 元信息列表。
+   */
+  skillList(): Promise<SkillInfo[]> {
+    return this.request("skill.list") as Promise<SkillInfo[]>;
+  }
+
+  /**
+   * 读取单个 skill 的完整信息（含 SKILL.md 正文）。
+   *
+   * @param name skill 名。
+   */
+  skillGet(name: string): Promise<SkillInfo> {
+    return this.request("skill.get", { name }) as Promise<SkillInfo>;
+  }
+
+  /**
+   * 创建（或覆盖）一个 skill。
+   *
+   * @param name skill 名。
+   * @param content SKILL.md 正文。
+   */
+  skillCreate(name: string, content: string): Promise<SkillInfo> {
+    return this.request("skill.create", { name, content }) as Promise<SkillInfo>;
+  }
+
+  /**
+   * 删除一个 skill。
+   *
+   * @param name skill 名。
+   */
+  skillDelete(name: string): Promise<null> {
+    return this.request("skill.delete", { name }) as Promise<null>;
   }
 
   /* ---------------- 内部实现 ---------------- */
