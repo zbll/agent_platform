@@ -46,6 +46,7 @@ export function main() {
     projectMcp,
     profiles: readProfiles(fileCfg),
     search: fileCfg.search,
+    skillsDir: process.env.AGENT_SKILLS_DIR?.trim() || undefined,
   });
   const server = startServer(cfg, runtime);
 

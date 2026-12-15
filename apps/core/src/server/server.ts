@@ -232,6 +232,42 @@ async function handleMessage(
       respond(ws, { id: req.id, ok: true, result: runtime.mcpList() });
       break;
 
+    case "skill.list":
+      respond(ws, { id: req.id, ok: true, result: runtime.skillList() });
+      break;
+
+    case "skill.get": {
+      try {
+        respond(ws, { id: req.id, ok: true, result: runtime.skillGet(req.params.name) });
+      } catch (err) {
+        respond(ws, { id: req.id, ok: false, error: err instanceof Error ? err.message : String(err) });
+      }
+      break;
+    }
+
+    case "skill.create": {
+      try {
+        respond(ws, {
+          id: req.id,
+          ok: true,
+          result: runtime.createSkill(req.params.name, req.params.content),
+        });
+      } catch (err) {
+        respond(ws, { id: req.id, ok: false, error: err instanceof Error ? err.message : String(err) });
+      }
+      break;
+    }
+
+    case "skill.delete": {
+      try {
+        runtime.deleteSkill(req.params.name);
+        respond(ws, { id: req.id, ok: true, result: null });
+      } catch (err) {
+        respond(ws, { id: req.id, ok: false, error: err instanceof Error ? err.message : String(err) });
+      }
+      break;
+    }
+
     case "mcp.set": {
       try {
         const statuses = await runtime.applyMcpConfig(req.params.servers);

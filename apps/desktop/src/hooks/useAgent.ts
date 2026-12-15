@@ -11,6 +11,7 @@ import type {
   SearchConfig,
   ServerEvent,
   SessionMeta,
+  SkillInfo,
 } from "@agent-platform/shared";
 import { AgentClient } from "@/lib/client";
 
@@ -458,6 +459,15 @@ export function useAgent() {
     let cancelled = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
 
+    // 统一的延迟重连调度：先清掉上一个定时器再设新的。
+    // 连接失败时 ws.onerror(reject) 与 ws.onclose 会先后触发，若两处各自 setTimeout
+    // 会造成定时器翻倍、重连呈指数级风暴，所以集中在这里去重。
+    const scheduleRetry = () => {
+      if (cancelled) return;
+      if (timer) clearTimeout(timer);
+      timer = setTimeout(() => void connect(), 3000);
+    };
+
     // 拉取会话列表刷新侧栏（重连后标题/排序可能已更新）。
     const refreshSessions = async () => {
       try {
@@ -502,14 +512,14 @@ export function useAgent() {
       } catch {
         if (cancelled) return;
         dispatch({ type: "conn", conn: "disconnected" });
-        timer = setTimeout(connect, 3000);
+        scheduleRetry();
       }
     };
 
     client.onclose = () => {
       if (cancelled) return;
       dispatch({ type: "conn", conn: "disconnected" });
-      timer = setTimeout(connect, 3000);
+      scheduleRetry();
     };
 
     void connect();
@@ -930,6 +940,30 @@ export function useAgent() {
     [],
   );
 
+  const listSkills = useCallback(async (): Promise<SkillInfo[]> => {
+    const client = clientRef.current;
+    if (!client) throw new Error("未连接 core");
+    return client.skillList();
+  }, []);
+
+  const getSkill = useCallback(async (name: string): Promise<SkillInfo> => {
+    const client = clientRef.current;
+    if (!client) throw new Error("未连接 core");
+    return client.skillGet(name);
+  }, []);
+
+  const createSkill = useCallback(async (name: string, content: string): Promise<SkillInfo> => {
+    const client = clientRef.current;
+    if (!client) throw new Error("未连接 core");
+    return client.skillCreate(name, content);
+  }, []);
+
+  const deleteSkill = useCallback(async (name: string): Promise<null> => {
+    const client = clientRef.current;
+    if (!client) throw new Error("未连接 core");
+    return client.skillDelete(name);
+  }, []);
+
   // 侧栏活动状态：运行中优先于等待审批；重启后从 session.list 的 pending 标注恢复。
   const sessionStatus = useMemo(() => {
     const out: Record<string, SessionActivity> = {};
@@ -981,5 +1015,9 @@ export function useAgent() {
     saveMcpServers,
     getSearchConfig,
     saveSearchConfig,
+    listSkills,
+    getSkill,
+    createSkill,
+    deleteSkill,
   };
 }

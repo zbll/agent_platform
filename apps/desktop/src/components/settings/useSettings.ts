@@ -5,6 +5,7 @@ import type {
   ProviderConfig,
   ProviderProfile,
   SearchConfig,
+  SkillInfo,
 } from "@agent-platform/shared";
 import {
   mcpRowFromInfo,
@@ -16,9 +17,10 @@ import {
   type McpRow,
   type ProfileEditState,
   type ProfileRow,
+  type SkillEditState,
 } from "./types";
 
-export type SettingsTab = "model" | "search" | "mcp" | "appearance";
+export type SettingsTab = "model" | "search" | "mcp" | "skill" | "appearance";
 export interface SettingsNotice {
   kind: "ok" | "err";
   text: string;
@@ -36,6 +38,11 @@ interface UseSettingsParams {
   saveMcp: (servers: Record<string, McpServerConfig>) => Promise<McpServerInfo[]>;
   getSearch: () => Promise<SearchConfig>;
   saveSearch: (provider: "bing" | "tavily", apiKey?: string) => Promise<SearchConfig>;
+  /** 技能相关回调（skill.list/get/create/delete）。 */
+  listSkills: () => Promise<SkillInfo[]>;
+  getSkill: (name: string) => Promise<SkillInfo>;
+  createSkill: (name: string, content: string) => Promise<SkillInfo>;
+  deleteSkill: (name: string) => Promise<null>;
 }
 
 /**
@@ -51,11 +58,16 @@ export function useSettings({
   saveMcp,
   getSearch,
   saveSearch,
+  listSkills,
+  getSkill,
+  createSkill,
+  deleteSkill,
 }: UseSettingsParams) {
   const [tab, setTab] = useState<SettingsTab>("model");
   const [profiles, setProfiles] = useState<ProfileRow[]>([]);
   const [activeName, setActiveName] = useState<string | null>(null);
   const [mcpRows, setMcpRows] = useState<McpRow[]>([]);
+  const [skillRows, setSkillRows] = useState<SkillInfo[]>([]);
   const [searchProvider, setSearchProvider] = useState<"bing" | "tavily">("bing");
   const [searchKeySet, setSearchKeySet] = useState(false);
   const [searchApiKey, setSearchApiKey] = useState("");
@@ -63,6 +75,7 @@ export function useSettings({
   const [busy, setBusy] = useState(false);
   const [profileEdit, setProfileEdit] = useState<ProfileEditState | null>(null);
   const [mcpEdit, setMcpEdit] = useState<McpEditState | null>(null);
+  const [skillEdit, setSkillEdit] = useState<SkillEditState | null>(null);
 
   // 打开时载入配置档、MCP 服务与搜索配置。
   useEffect(() => {
@@ -100,10 +113,77 @@ export function useSettings({
         setSearchKeySet(s.keySet);
       })
       .catch((e) => alive && setNotice({ kind: "err", text: (e as Error).message }));
+    listSkills()
+      .then((list) => alive && setSkillRows(list))
+      .catch((e) => alive && setNotice({ kind: "err", text: (e as Error).message }));
     return () => {
       alive = false;
     };
-  }, [open, getConfig, getMcp, getSearch]);
+  }, [open, getConfig, getMcp, getSearch, listSkills]);
+
+  /* ---------------- 技能（skills） ---------------- */
+
+  const reloadSkills = async () => {
+    const list = await listSkills();
+    setSkillRows(list);
+  };
+
+  /** 打开技能弹窗：新建传空名；编辑已有技能时异步拉正文回填。 */
+  const openSkillEdit = (name: string) => {
+    if (!name) {
+      setSkillEdit({ name: "", isNew: true, content: "" });
+      return;
+    }
+    setSkillEdit({ name, isNew: false, content: "" });
+    // 异步读回 SKILL.md 正文填充草稿（仅当仍编辑同一技能时更新）。
+    void getSkill(name)
+      .then((s) =>
+        setSkillEdit((se) =>
+          se && se.name === name ? { ...se, content: s.content ?? "", builtin: s.builtin } : se,
+        ),
+      )
+      .catch((e) => setNotice({ kind: "err", text: (e as Error).message }));
+  };
+
+  const patchSkillDraft = (patch: Partial<SkillEditState>) =>
+    setSkillEdit((se) => (se ? { ...se, ...patch } : se));
+
+  /** 保存弹窗里的技能（新建或覆盖），成功后刷新列表并关闭弹窗。 */
+  const saveSkillEdit = async () => {
+    if (!skillEdit) return;
+    const name = skillEdit.name.trim();
+    if (!name) return setNotice({ kind: "err", text: "技能名不能为空" });
+    if (!skillEdit.content.trim()) return setNotice({ kind: "err", text: "技能内容不能为空" });
+    setBusy(true);
+    setNotice(null);
+    try {
+      await createSkill(name, skillEdit.content);
+      await reloadSkills();
+      setNotice({ kind: "ok", text: `已保存技能：${name}` });
+      setSkillEdit(null);
+    } catch (e) {
+      setNotice({ kind: "err", text: (e as Error).message });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  /** 删除弹窗里正在编辑的技能，成功后刷新列表并关闭弹窗。 */
+  const deleteSkillEdit = async () => {
+    if (!skillEdit || skillEdit.isNew) return;
+    setBusy(true);
+    setNotice(null);
+    try {
+      await deleteSkill(skillEdit.name);
+      await reloadSkills();
+      setNotice({ kind: "ok", text: `已删除技能：${skillEdit.name}` });
+      setSkillEdit(null);
+    } catch (e) {
+      setNotice({ kind: "err", text: (e as Error).message });
+    } finally {
+      setBusy(false);
+    }
+  };
 
   /* ---------------- 模型配置档 ---------------- */
 
@@ -387,5 +467,12 @@ export function useSettings({
     patchMcpDraft,
     saveMcpEdit,
     deleteMcpEdit,
+    skillRows,
+    skillEdit,
+    setSkillEdit,
+    openSkillEdit,
+    patchSkillDraft,
+    saveSkillEdit,
+    deleteSkillEdit,
   };
 }

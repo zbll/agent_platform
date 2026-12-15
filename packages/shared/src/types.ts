@@ -312,3 +312,22 @@ export interface CompactResult {
   /** 当前摘要文本。 */
   summary: string;
 }
+
+/**
+ * 一个 skill 的对外元信息（`skill.list` / 设置页「技能」面板展示）。
+ *
+ * skill = 一段可复用的操作手册（`SKILL.md`），指导模型用现有工具完成任务；
+ * 对外只暴露一行简介 + 触发场景，全文仅在模型调用 `skill_<name>` 时才进入上下文。
+ */
+export interface SkillInfo {
+  /** 唯一标识（目录名；对外工具名是 `skill_<name>`）。 */
+  name: string;
+  /** 一行简介，作为工具描述常驻模型上下文。 */
+  description: string;
+  /** 触发场景扩写（辅助模型判断何时调用）。 */
+  whenToUse?: string;
+  /** 手册正文（创建/编辑回填用；仅 `skill.get` 返回，`skill.list` 不含）。 */
+  content?: string;
+  /** 是否内置技能（随代码分发、只读；不可编辑/删除）。 */
+  builtin?: boolean;
+}

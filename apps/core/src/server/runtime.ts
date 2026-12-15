@@ -17,7 +17,7 @@ import type {
   ToolEventPayload,
 } from "@agent-platform/shared";
 
-import { buildGraph, EXEMPT_TOOLS_KEY, TOKEN_SINK_KEY, TOOL_SINK_KEY } from "../agent/graph";
+import { buildGraph, CREATE_SKILL_KEY, EXEMPT_TOOLS_KEY, TOKEN_SINK_KEY, TOOL_SINK_KEY } from "../agent/graph";
 import type { CompactionRecord } from "../agent/state";
 import {
   planForcedCompaction,
@@ -42,6 +42,8 @@ import { openDatabase } from "../store/db";
 import { SessionStore } from "../store/sessions";
 import { ConfigService } from "./configService";
 import { McpService } from "./mcpService";
+import { SkillManager } from "../skills/manager";
+import type { SkillInfo } from "@agent-platform/shared";
 import { messageText, serializeMessage } from "./serialize";
 import type { Database } from "bun:sqlite";
 
@@ -71,6 +73,8 @@ export interface AgentRuntimeOptions {
   profiles?: { profiles: StoredProfile[]; active?: string };
   /** 搜索配置（`config.toml` 的 `[search]` 段，含加密 key）。 */
   search?: PersistedSearch;
+  /** skills 根目录（覆盖默认 `~/.agent-platform/skills`）；测试传临时目录隔离。 */
+  skillsDir?: string;
 }
 
 /** 会话默认标题（首条消息后会被替换为真实内容）。 */
@@ -107,6 +111,8 @@ export class AgentRuntime {
   private readonly config: ConfigService;
   /** MCP 连接与配置。 */
   private readonly mcp: McpService;
+  /** 技能（SKILL.md 操作手册）管理：扫描目录并注册为轻量工具。 */
+  private readonly skills: SkillManager;
 
   constructor(
     cfg: AppConfig,
@@ -121,6 +127,9 @@ export class AgentRuntime {
       onChanged: () => this.rebuildGraph(),
     });
     this.mcp = new McpService(() => this.rebuildGraph(), opts?.projectMcp);
+    // 技能在重建图之前扫描注册，保证首次 buildGraph 就能 bindTools 到 skill_ 工具。
+    this.skills = new SkillManager(opts?.skillsDir, () => this.rebuildGraph());
+    this.skills.scan();
     this.rebuildGraph();
     // MCP 工具注册后需要重建图才会绑定给模型；失败不影响服务启动。
     void this.mcp.connectIfNeeded(mergeMcpServers(opts?.projectMcp, opts?.mcp?.servers));
@@ -575,6 +584,11 @@ export class AgentRuntime {
           [TOOL_SINK_KEY]: emitTool,
           // 会话级免审批集合：审批节点据此直接放行已豁免的工具。
           [EXEMPT_TOOLS_KEY]: this.exemptions.get(sessionId),
+          // create_skill 工具据此把模型写好的技能落盘并注册（热加载重建图）。
+          [CREATE_SKILL_KEY]: (name: string, content: string) => {
+            const info = this.skills.create(name, content);
+            return { name: info.name, description: info.description };
+          },
         },
         signal: controller.signal,
       });
@@ -829,6 +843,47 @@ export class AgentRuntime {
    */
   mcpList(): McpServerStatus[] {
     return this.mcp.list();
+  }
+
+  /**
+   * 列出全部 skill（不含正文）。
+   *
+   * @returns `skill.list` 的数据源。
+   */
+  skillList(): SkillInfo[] {
+    return this.skills.list();
+  }
+
+  /**
+   * 读取单个 skill 的完整信息（含 SKILL.md 正文）。
+   *
+   * @param name skill 名。
+   * @returns `skill.get` 的数据源。
+   * @throws 不存在或名称非法时抛错。
+   */
+  skillGet(name: string): SkillInfo {
+    return this.skills.get(name);
+  }
+
+  /**
+   * 创建（或覆盖）一个 skill：写 SKILL.md 并注册工具、重建图。
+   *
+   * @param name skill 名。
+   * @param content SKILL.md 正文（可含 frontmatter）。
+   * @returns 创建后的元信息。
+   */
+  createSkill(name: string, content: string): SkillInfo {
+    return this.skills.create(name, content);
+  }
+
+  /**
+   * 删除一个 skill：移除目录、反注册工具、重建图。
+   *
+   * @param name skill 名。
+   * @throws 不存在或名称非法时抛错。
+   */
+  deleteSkill(name: string): void {
+    this.skills.delete(name);
   }
 }
 

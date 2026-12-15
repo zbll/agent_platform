@@ -67,6 +67,18 @@ export interface McpEditState {
   draft: McpDraft;
 }
 
+/** 技能编辑弹窗的打开态（草稿）。 */
+export interface SkillEditState {
+  /** 编辑目标名（新建时为空，由输入框填写）。 */
+  name: string;
+  /** 是否新建（决定弹窗标题与是否可删除）。 */
+  isNew: boolean;
+  /** SKILL.md 正文草稿。 */
+  content: string;
+  /** 是否内置技能（只读查看，不可保存/删除）。 */
+  builtin?: boolean;
+}
+
 /**
  * 编辑行 → 协议里的 ProviderProfile（不含 key）。
  *

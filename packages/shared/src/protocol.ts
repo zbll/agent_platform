@@ -231,6 +231,31 @@ export const zRequest = z.discriminatedUnion("method", [
       apiKey: z.string().optional(),
     }),
   }),
+  z.object({
+    id: zId,
+    method: z.literal("skill.list"),
+    params: z.object({}).optional(),
+  }),
+  z.object({
+    id: zId,
+    method: z.literal("skill.get"),
+    params: z.object({ name: z.string().min(1) }),
+  }),
+  z.object({
+    id: zId,
+    method: z.literal("skill.create"),
+    params: z.object({
+      /** 唯一标识（目录名；只允许小写字母/数字/连字符/下划线）。 */
+      name: z.string().min(1),
+      /** SKILL.md 正文（含可选的 frontmatter）。 */
+      content: z.string().min(1),
+    }),
+  }),
+  z.object({
+    id: zId,
+    method: z.literal("skill.delete"),
+    params: z.object({ name: z.string().min(1) }),
+  }),
 ]);
 
 /** 具体的一条合法请求（`zRequest.safeParse` 通过后即为该类型）。 */

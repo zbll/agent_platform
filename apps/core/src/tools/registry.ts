@@ -15,6 +15,11 @@ import type { RiskLevel, ToolInfo } from "@agent-platform/shared";
 export interface ToolContext {
   /** 当前会话工作区目录。为空时沙箱以进程 cwd 为边界。 */
   workspace?: string;
+  /**
+   * 创建 skill 的回调（由 runtime 注入，供 `create_skill` 工具把模型写好的
+   * SKILL.md 落盘并注册）。未注入时 `create_skill` 会报错。
+   */
+  createSkill?: (name: string, content: string) => { name: string; description: string };
 }
 
 /** 已注册工具的唯一形态：schema 同时用于校验参数与生成 JSON Schema。 */
