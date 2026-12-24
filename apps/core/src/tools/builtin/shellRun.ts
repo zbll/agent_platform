@@ -52,19 +52,35 @@ registerTool({
     const { command, cwd, timeoutMs } = ShellRunSchema.parse(rawArgs);
     const targetCwd = resolveInWorkspace(ctx.workspace, cwd ?? ".");
     const shellArgs = process.platform === "win32" ? ["cmd", "/c", command] : ["/bin/sh", "-c", command];
+    // POSIX 下 detached 让 shell 成为新进程组组长（setsid），超时可对整个进程组
+    // 发信号，避免 shell 被杀后其子进程仍持有 stdout/stderr 管道导致读取卡住。
+    const detached = process.platform !== "win32";
     const proc = Bun.spawn(shellArgs, {
       cwd: targetCwd,
       stdin: "ignore",
       stdout: "pipe",
       stderr: "pipe",
       env: sanitizedEnv(),
+      detached,
     });
+
+    const killTree = (signal: NodeJS.Signals) => {
+      if (detached) {
+        try {
+          process.kill(-proc.pid, signal);
+          return;
+        } catch {
+          // 进程组已不存在时退回单进程 kill
+        }
+      }
+      proc.kill(signal);
+    };
 
     let timedOut = false;
     const timer = setTimeout(() => {
       timedOut = true;
-      proc.kill("SIGTERM");
-      setTimeout(() => proc.kill("SIGKILL"), 1000);
+      killTree("SIGTERM");
+      setTimeout(() => killTree("SIGKILL"), 1000);
     }, timeoutMs);
 
     // 防止管道写满阻塞：并行读空 stdout/stderr。
