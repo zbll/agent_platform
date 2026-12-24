@@ -1,11 +1,12 @@
 import { describe, expect, it } from "bun:test";
-import { exists, mkdtemp, rm } from "node:fs/promises";
+import { exists, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { PendingAction, ServerEvent } from "@agent-platform/shared";
 
 import { AgentRuntime } from "../src/server/runtime";
 import { loadConfig } from "../src/config";
+import { writeAllowRule } from "../src/tools/permissions";
 
 describe("ReAct 图审批闭环（mock 模型）", () => {
   it("挂起 → 批准 → 工具写入工作区文件", async () => {
@@ -225,6 +226,96 @@ describe("会话级免审批", () => {
       expect(e3.some((e) => e.kind === "interrupt")).toBe(false);
       // 免审批不等于不执行：工具仍应真正跑完
       expect(e3.some((e) => e.kind === "tool" && e.payload.kind === "end" && e.payload.ok)).toBe(true);
+    } finally {
+      await rm(wsDir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("工作区权限规则（.agent/settings.local.json）", () => {
+  it("命中 allow 规则的工具调用直接放行、不挂起", async () => {
+    const wsDir = await mkdtemp(join(tmpdir(), "agent-platform-test-"));
+    try {
+      await writeAllowRule(wsDir, "Bash(echo hello-from-shell:*)");
+      const rt = new AgentRuntime({ ...loadConfig(), provider: "mock" }, { dbPath: ":memory:" });
+      const session = rt.createSession(wsDir);
+
+      const events: ServerEvent[] = [];
+      const outcome = await rt.invoke(session.id, "执行命令", (ev) => events.push(ev));
+      expect(outcome.finished).toBe(true);
+      expect(events.some((e) => e.kind === "interrupt")).toBe(false);
+      const toolEnd = events.find(
+        (e): e is Extract<ServerEvent, { kind: "tool" }> =>
+          e.kind === "tool" && e.payload.kind === "end",
+      );
+      if (toolEnd?.kind !== "tool" || toolEnd.payload.kind !== "end") throw new Error("缺少 tool end 事件");
+      expect(toolEnd.payload.ok).toBe(true);
+    } finally {
+      await rm(wsDir, { recursive: true, force: true });
+    }
+  });
+
+  it("审批选择「始终允许」（alwaysRules）会把规则写入工作区权限文件，后续不再挂起", async () => {
+    const wsDir = await mkdtemp(join(tmpdir(), "agent-platform-test-"));
+    try {
+      const rt = new AgentRuntime({ ...loadConfig(), provider: "mock" }, { dbPath: ":memory:" });
+      const session = rt.createSession(wsDir);
+
+      const e1: ServerEvent[] = [];
+      const o1 = await rt.invoke(session.id, "执行命令", (ev) => e1.push(ev));
+      expect(o1.finished).toBe(false);
+      const intr = e1.find((e) => e.kind === "interrupt") as
+        | Extract<ServerEvent, { kind: "interrupt" }>
+        | undefined;
+      if (intr?.action.kind !== "tool_approval") throw new Error("预期 tool_approval");
+      const call = intr.action.calls[0]!;
+      expect(call.name).toBe("shell_run");
+      expect(call.risk).toBe("high");
+
+      const o2 = await rt.resume(
+        session.id,
+        {
+          kind: "tool_approval",
+          allows: [call.id],
+          alwaysRules: [{ callId: call.id, rule: "Bash(echo hello-from-shell:*)" }],
+        },
+        () => {},
+      );
+      expect(o2.finished).toBe(true);
+
+      const raw = await readFile(join(wsDir, ".agent", "settings.local.json"), "utf8");
+      expect(JSON.parse(raw).permissions.allow).toContain("Bash(echo hello-from-shell:*)");
+
+      // 新会话（无会话级免审批）再次触发同一命令，命中文件规则直接执行
+      const session2 = rt.createSession(wsDir);
+      const e3: ServerEvent[] = [];
+      const o3 = await rt.invoke(session2.id, "执行命令", (ev) => e3.push(ev));
+      expect(o3.finished).toBe(true);
+      expect(e3.some((e) => e.kind === "interrupt")).toBe(false);
+    } finally {
+      await rm(wsDir, { recursive: true, force: true });
+    }
+  });
+
+  it("file_edit 审批挂起时带上 diff 预览", async () => {
+    const wsDir = await mkdtemp(join(tmpdir(), "agent-platform-test-"));
+    try {
+      await writeFile(join(wsDir, "note.md"), "foo\nbar\n");
+      const rt = new AgentRuntime({ ...loadConfig(), provider: "mock" }, { dbPath: ":memory:" });
+      const session = rt.createSession(wsDir);
+
+      const events: ServerEvent[] = [];
+      const outcome = await rt.invoke(session.id, "编辑文件", (ev) => events.push(ev));
+      expect(outcome.finished).toBe(false);
+      const intr = events.find((e) => e.kind === "interrupt") as
+        | Extract<ServerEvent, { kind: "interrupt" }>
+        | undefined;
+      if (intr?.action.kind !== "tool_approval") throw new Error("预期 tool_approval");
+      const call = intr.action.calls[0]!;
+      expect(call.name).toBe("file_edit");
+      expect(call.diff).toContain("--- a/note.md");
+      expect(call.diff).toContain("-foo");
+      expect(call.diff).toContain("+bar");
     } finally {
       await rm(wsDir, { recursive: true, force: true });
     }

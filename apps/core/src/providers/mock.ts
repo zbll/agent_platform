@@ -8,6 +8,8 @@ import type { AppConfig } from "../config";
 //
 // 规则（设计成能测到完整闭环）：
 //  - 最后一条用户消息包含「询问|clarify」→ 产生一次 `ask_user` 澄清调用；
+//  - 最后一条用户消息包含「执行命令|shell」→ 产生一次 `shell_run` 调用；
+//  - 最后一条用户消息包含「编辑文件」→ 产生一次 `file_edit` 调用；
 //  - 最后一条用户消息包含「备忘|记录」→ 产生一次 `write_memo` 工具调用；
 //  - 最后一条消息是工具结果 → 回答一句（不再调用工具，模拟模型拿到结果后收尾）；
 //  - 否则回显收到的消息（前缀 `[mock]`）。
@@ -45,6 +47,30 @@ function inferToolCalls(messages: BaseMessage[]): ToolCall[] {
         args: { filename: "note.md", content: "今天推进了 agent platform 骨架。" },
       },
     ];
+  }
+  if (/执行命令|shell/i.test(text)) {
+    toolCallSeq += 1;
+    return [
+      {
+        id: `mock-toolcall-${toolCallSeq}`,
+        name: "shell_run",
+        args: { command: "echo hello-from-shell" },
+      },
+    ];
+  }
+  if (/编辑文件/.test(text)) {
+    toolCallSeq += 1;
+    return [
+      {
+        id: `mock-toolcall-${toolCallSeq}`,
+        name: "file_edit",
+        args: { path: "note.md", old_string: "foo", new_string: "bar" },
+      },
+    ];
+  }
+  if (/git 状态|git status/i.test(text)) {
+    toolCallSeq += 1;
+    return [{ id: `mock-toolcall-${toolCallSeq}`, name: "git_status", args: {} }];
   }
   return [];
 }

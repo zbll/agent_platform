@@ -17,3 +17,8 @@ import "./builtin/docRead";
 import "./builtin/docTransform";
 import "./builtin/askUser";
 import "./builtin/createSkill";
+import "./builtin/shellRun";
+import "./builtin/fileEdit";
+import "./builtin/grep";
+import "./builtin/glob";
+import "./builtin/git";
