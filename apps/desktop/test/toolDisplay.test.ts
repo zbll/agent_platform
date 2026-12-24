@@ -1,7 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import {
   aggregateToolStatus,
+  classifyDiffLine,
   formatJson,
+  isRuleTool,
+  rulePreview,
   statusFromResult,
   summarizeArgs,
   toolLabel,
@@ -89,5 +92,43 @@ describe("formatJson", () => {
 
   test("非法 JSON 原样返回", () => {
     expect(formatJson("plain text")).toBe("plain text");
+  });
+});
+
+describe("开发类工具显示", () => {
+  test("新工具中文名", () => {
+    expect(toolLabel("shell_run")).toBe("执行命令");
+    expect(toolLabel("file_edit")).toBe("编辑文件");
+    expect(toolLabel("grep")).toBe("搜索内容");
+    expect(toolLabel("glob")).toBe("查找文件");
+    expect(toolLabel("git_status")).toBe("Git 状态");
+  });
+
+  test("command 优先于 path 出现在摘要", () => {
+    expect(summarizeArgs(JSON.stringify({ command: "git status", path: "a.txt" }))).toBe("git status");
+  });
+
+  test("规则型工具判定", () => {
+    expect(isRuleTool("shell_run")).toBe(true);
+    expect(isRuleTool("file_edit")).toBe(true);
+    expect(isRuleTool("git_commit")).toBe(true);
+    expect(isRuleTool("write_memo")).toBe(false);
+    expect(isRuleTool("git_status")).toBe(false);
+  });
+
+  test("rulePreview 预测始终允许规则", () => {
+    expect(rulePreview("shell_run", { command: "git status -s" })).toBe("Bash(git status:*)");
+    expect(rulePreview("shell_run", { command: "  ls   -la  " })).toBe("Bash(ls -la:*)");
+    expect(rulePreview("shell_run", { command: "pwd" })).toBe("Bash(pwd:*)");
+    expect(rulePreview("file_edit", { path: "a.ts" })).toBe("file_edit");
+  });
+
+  test("diff 行分类", () => {
+    expect(classifyDiffLine("@@ -1,2 +1,3 @@")).toBe("hunk");
+    expect(classifyDiffLine("--- a/a.txt")).toBe("meta");
+    expect(classifyDiffLine("+++ b/a.txt")).toBe("meta");
+    expect(classifyDiffLine("+added")).toBe("add");
+    expect(classifyDiffLine("-removed")).toBe("del");
+    expect(classifyDiffLine(" context")).toBe("ctx");
   });
 });

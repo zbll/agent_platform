@@ -25,7 +25,11 @@ interface ChatAreaProps {
   compacting?: boolean;
   onSend: (text: string) => void;
   onCancel: () => void;
-  onDecide: (allows: string[], always: string[]) => void;
+  onDecide: (
+    allows: string[],
+    always: string[],
+    alwaysRules: { callId: string; rule: string }[],
+  ) => void;
   onAnswer: (text: string) => void;
   /** 从某条消息处新建分支（含该消息）。 */
   onBranch: (indexInclusive: number) => void;

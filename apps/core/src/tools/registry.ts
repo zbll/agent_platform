@@ -39,6 +39,14 @@ export interface RegisteredTool {
    * @returns 结构化的工具结果（字符串或可 JSON 序列化对象）。
    */
   run: (args: unknown, ctx: ToolContext) => Promise<string | object>;
+  /**
+   * 审批预览钩子：审批挂起前调用，返回展示给用户的预览（如 unified diff）。
+   * 只读，不产生副作用；失败时返回 undefined（审批卡片退化为参数 JSON）。
+   */
+  preview?: (
+    args: unknown,
+    ctx: ToolContext,
+  ) => Promise<{ diff?: string } | undefined> | { diff?: string } | undefined;
 }
 
 /** 注册表本体：进程内单例 Map（模块加载即存在）。 */
@@ -127,8 +135,18 @@ export function listToolInfo(): ToolInfo[] {
  */
 export function evaluateToolCall(
   tool: RegisteredTool,
-  _args: unknown,
+  args: unknown,
   _ctx: ToolContext,
 ): { risk: RiskLevel; reason?: string } {
+  if (tool.name === "shell_run") {
+    return {
+      risk: tool.risk,
+      reason: "将以 shell 执行命令；命令以当前用户权限运行，可访问工作区外的文件，请确认命令内容",
+    };
+  }
+  // git_branch 的 list 动作只读，降为 low 展示；create/switch 仍按工具声明的 high。
+  if (tool.name === "git_branch" && (args as { action?: unknown } | null)?.action === "list") {
+    return { risk: "low" };
+  }
   return { risk: tool.risk };
 }

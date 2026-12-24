@@ -40,6 +40,8 @@ export interface PendingToolCall {
   risk: RiskLevel;
   /** 为什么需要审批，仅用于前端展示。 */
   reason?: string;
+  /** 审批预览：unified diff 文本（文件编辑类工具），仅用于展示。 */
+  diff?: string;
 }
 
 /**
@@ -65,6 +67,8 @@ export interface ApprovalDecision {
   edited?: Record<string, Record<string, unknown>>;
   /** 本次批准后希望「本会话内不再询问」的工具名（会话级免审批）。 */
   always?: string[];
+  /** 本次批准后写入工作区权限文件（`.agent/settings.local.json`）的规则。 */
+  alwaysRules?: { callId: string; rule: string }[];
 }
 
 /**

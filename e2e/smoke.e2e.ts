@@ -1,4 +1,5 @@
-import { mkdirSync } from "node:fs";
+import { mkdirSync, readFileSync, rmSync } from "node:fs";
+import { join } from "node:path";
 import { expect, test } from "@playwright/test";
 
 /**
@@ -44,4 +45,43 @@ test("首次启动引导：未配置 provider 时出现，可稍后配置", asyn
   await page.getByRole("button", { name: "稍后配置" }).click();
   await expect(page.getByText("欢迎使用 Agent Platform")).toBeHidden();
   await expect(page.getByRole("button", { name: "新建" })).toBeVisible();
+});
+
+/**
+ * 开发工具权限闭环：shell_run 审批三选项 →「始终允许」写工作区权限文件 → 二次执行免审批。
+ */
+test("shell_run 始终允许：写入工作区权限文件并二次免审批", async ({ page }) => {
+  // core 进程 cwd 是 apps/core，用绝对路径避免相对路径落到别处。
+  const ws = join(process.cwd(), ".tmp/e2e-workspace-shell");
+  rmSync(join(ws, ".agent"), { recursive: true, force: true });
+  mkdirSync(ws, { recursive: true });
+  await page.addInitScript(() => {
+    localStorage.setItem("agent-platform-onboarding-dismissed", "1");
+  });
+  await page.goto("/");
+
+  await page.getByRole("button", { name: "新建" }).click();
+  await page.getByPlaceholder("工作区目录（可选）").fill(ws);
+  await page.getByRole("button", { name: "创建", exact: true }).click();
+
+  const composer = page.getByPlaceholder("输入消息，Enter 发送 / Shift+Enter 换行");
+  await composer.fill("执行命令");
+  await composer.press("Enter");
+
+  // shell_run 为 high 风险：审批卡片给出三选项（拒绝 / 本次运行 / 始终允许）。
+  const alwaysBtn = page.getByRole("button", { name: /始终允许（Bash\(echo hello-from-shell:\*\)）/ });
+  await expect(alwaysBtn).toBeVisible();
+  await alwaysBtn.click();
+  await page.getByRole("button", { name: /批准 1 项/ }).click();
+
+  await expect(page.getByText("已为你执行完成。")).toBeVisible({ timeout: 20_000 });
+  expect(
+    JSON.parse(readFileSync(join(ws, ".agent", "settings.local.json"), "utf8")).permissions.allow,
+  ).toContain("Bash(echo hello-from-shell:*)");
+
+  // 第二次触发同一命令：命中权限规则，不再弹出审批。
+  await composer.fill("执行命令");
+  await composer.press("Enter");
+  await expect(page.getByText("已为你执行完成。")).toHaveCount(2, { timeout: 20_000 });
+  await expect(alwaysBtn).toBeHidden();
 });

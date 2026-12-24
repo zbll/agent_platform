@@ -51,7 +51,7 @@ export default function App() {
           compacting={agent.compacting}
           onSend={(t) => void agent.send(t)}
           onCancel={() => void agent.cancelRun()}
-          onDecide={(allows, always) => void agent.decide(allows, always)}
+          onDecide={(allows, always, alwaysRules) => void agent.decide(allows, always, alwaysRules)}
           onAnswer={(text) => void agent.answer(text)}
           onBranch={(index) => void agent.branchAt(index)}
           onReplay={(index) => void agent.replayAt(index)}

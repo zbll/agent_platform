@@ -121,6 +121,32 @@ headers = { Authorization = "Bearer ..." }
 
 `mcp.list` 可查各 server 连接状态与来源（`config` / `project`）。请求头与 stdio `env` 目前明文保存在 `config.toml`，请避免把长期密钥写进共享配置。
 
+### 开发工具与工作区权限
+
+除通用办公工具外，内置一组面向开发场景的工具：
+
+| 工具 | 风险 | 说明 |
+|---|---|---|
+| `shell_run` | high | 在工作区内以系统 shell 执行命令（`/bin/sh -c` 或 `cmd /c`，不经 `shell: true`）；cwd 限工作区，超时默认 60s（上限 120s），stdout/stderr 各截断 32KB；子进程环境会剔除键名疑似密钥的变量 |
+| `file_edit` | medium | 把文件里的 `old_string` 精准替换为 `new_string`（要求唯一匹配，或 `replace_all=true`）；审批前展示 unified diff 预览 |
+| `grep` / `glob` | low | 按正则搜索内容 / 按通配查找文件（纯 JS 实现，忽略 `.git`、`node_modules` 等目录） |
+| `git_status` / `git_diff` / `git_log` | low | 封装 git 只读查询 |
+| `git_commit` / `git_branch` | high | 封装 git 写入（`git_commit` 不自动 `add -A`，只提交指定/已暂存文件；`git_branch` 的 list 动作降为 low） |
+
+规则型工具（`shell_run`、`file_edit`、`git_commit`、`git_branch`）审批时逐个给出 **拒绝 / 本次运行 / 始终允许** 三个选项；
+「始终允许」会把规则写入工作区 `.agent/settings.local.json` 的 `permissions.allow`，之后命中规则的调用直接放行：
+
+```json
+{
+  "permissions": {
+    "allow": ["Bash(git status:*)", "Bash(echo hello-from-shell:*)", "file_edit"]
+  }
+}
+```
+
+规则语法沿用 Claude Code 风格：`ToolName` 整工具放行；`ToolName(spec)` 中 `spec` 以 `:*` 结尾为前缀匹配（`Bash(git status:*)` 匹配 `git status` 及其后续参数），否则精确匹配；`Bash` 是 `shell_run` 的别名（另有 `Edit`/`Read`/`Grep`/`Glob` 别名）。「始终允许」写入的前缀取命令前两个 token（如 `git status -s` → `Bash(git status:*)`）。
+注意前缀匹配只做空白归一化、不做 shell 解析（`git status && rm -rf /` 会命中 `Bash(git:*)`）——请只在确信该命令前缀安全时使用。`shell_run` 以当前用户权限运行，无法阻止命令访问工作区外的文件，由你在审批时把关。
+
 ### 长会话与手动压缩
 
 上下文接近模型窗口上限时，core 会自动把较早消息总结为摘要（模型只看摘要 + 最近消息，完整历史仍在本地）。

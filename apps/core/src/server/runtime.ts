@@ -36,6 +36,7 @@ import {
   type StoredProfile,
 } from "../config";
 import { listToolInfo } from "../tools/registry";
+import { writeAllowRule } from "../tools/permissions";
 import type { McpServerStatus } from "../mcp/manager";
 import { BunSqliteCheckpointer } from "../store/checkpointer";
 import { openDatabase } from "../store/db";
@@ -666,7 +667,9 @@ export class AgentRuntime {
    * 恢复：把用户的决策/回答传回挂起的节点，图从卡住处继续跑。
    *
    * - `tool_approval`：放行 `allows` 内的调用（其余视为拒绝）；若带 `always`，
-   *   把这些工具名加入**会话级免审批**集合，之后同会话内不再询问；
+   *   把这些工具名加入**会话级免审批**集合，之后同会话内不再询问；若带
+   *   `alwaysRules`（「始终允许」），把规则写入工作区
+   *   `.agent/settings.local.json` 的 `permissions.allow`，跨会话持久生效；
    * - `ask_user`：把回答文本回填给挂起的 `ask` 节点。
    *
    * @returns 语义与 {invoke} 相同：`true` 本轮跑完，`false` 又挂到下一个挂起点。
@@ -679,7 +682,17 @@ export class AgentRuntime {
     let resumeValue: ApprovalDecision | string;
     if (decision.kind === "tool_approval") {
       if (decision.always?.length) this.addExempt(sessionId, decision.always);
-      resumeValue = { allows: decision.allows, edited: decision.edited };
+      const workspace = this.sessions.get(sessionId)?.workspace;
+      if (decision.alwaysRules?.length && workspace) {
+        for (const { rule } of decision.alwaysRules) {
+          await writeAllowRule(workspace, rule);
+        }
+      }
+      resumeValue = {
+        allows: decision.allows,
+        edited: decision.edited,
+        alwaysRules: decision.alwaysRules,
+      };
     } else {
       resumeValue = decision.answer;
     }

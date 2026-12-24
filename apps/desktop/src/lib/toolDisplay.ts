@@ -9,6 +9,15 @@ const TOOL_LABELS: Record<string, string> = {
   file_read: "读取文件",
   doc_read: "读取文档",
   ask_user: "请求澄清",
+  shell_run: "执行命令",
+  file_edit: "编辑文件",
+  grep: "搜索内容",
+  glob: "查找文件",
+  git_status: "Git 状态",
+  git_diff: "Git 差异",
+  git_log: "Git 日志",
+  git_commit: "Git 提交",
+  git_branch: "Git 分支",
 };
 
 /**
@@ -59,7 +68,7 @@ export function aggregateToolStatus(statuses: ToolStatus[]): ToolStatus {
   return "success";
 }
 
-const SUMMARY_KEYS = ["question", "path", "filename", "dir", "url", "query", "content"];
+const SUMMARY_KEYS = ["question", "command", "path", "filename", "dir", "url", "query", "content"];
 
 /**
  * 把参数 JSON 压成一句可读摘要（优先取路径/文件名/URL/问题等关键字段）。
@@ -115,4 +124,47 @@ function parseObject(text: string): Record<string, unknown> | undefined {
 
 function truncate(s: string, max: number): string {
   return s.length > max ? `${s.slice(0, max)}…` : s;
+}
+
+/**
+ * 规则型工具（审批时使用「拒绝 / 本次运行 / 始终允许」三选项）。
+ *
+ * 判定与 core 生成规则的口径一致：带 command 的 shell 调用、带 diff 预览的
+ * 文件编辑、以及显式列出的 git 写操作。
+ */
+export function isRuleTool(name: string): boolean {
+  return name === "shell_run" || name === "file_edit" || name === "git_commit" || name === "git_branch";
+}
+
+/**
+ * 前端镜像 core 的 `deriveRule`：预测「始终允许」将写入的权限规则。
+ *
+ * @param name 工具名。
+ * @param args 调用参数。
+ * @returns 规则文本（如 `Bash(git status:*)`）；无法生成时返回工具名。
+ */
+export function rulePreview(name: string, args: Record<string, unknown>): string {
+  if (name === "shell_run") {
+    const command = typeof args.command === "string" ? args.command.trim().replace(/\s+/g, " ") : "";
+    if (!command) return "shell_run";
+    const prefix = command.split(" ").slice(0, 2).join(" ");
+    return `Bash(${prefix}:*)`;
+  }
+  return name;
+}
+
+export type DiffLineKind = "add" | "del" | "hunk" | "meta" | "ctx";
+
+/**
+ * 按 unified diff 行前缀分类（用于着色）。
+ *
+ * @param line diff 的某一行。
+ * @returns 行类型：新增/删除/hunk 头/文件头/上下文。
+ */
+export function classifyDiffLine(line: string): DiffLineKind {
+  if (line.startsWith("@@")) return "hunk";
+  if (line.startsWith("--- ") || line.startsWith("+++ ")) return "meta";
+  if (line.startsWith("+")) return "add";
+  if (line.startsWith("-")) return "del";
+  return "ctx";
 }

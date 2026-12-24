@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { ChevronRight, Loader2, Wrench } from "lucide-react";
+import { DiffView } from "@/components/DiffView";
 import { cn } from "@/lib/utils";
 import {
   STATUS_TEXT,
@@ -106,10 +107,18 @@ function useElapsed(startedAt?: number): string | null {
 }
 
 function ToolSection({ title, text, empty }: { title: string; text?: string; empty: string }) {
+  const diff = extractDiff(text);
   return (
     <section>
       <div className="mb-1 text-[10px] font-medium tracking-wide text-muted-foreground">{title}</div>
-      {text?.trim() ? (
+      {diff ? (
+        <>
+          {text?.slice(0, text.indexOf("--- a/")).trim() && (
+            <p className="mb-1 text-[11px] text-muted-foreground">{text.slice(0, text.indexOf("--- a/")).trim()}</p>
+          )}
+          <DiffView diff={diff} />
+        </>
+      ) : text?.trim() ? (
         <pre className="max-h-64 overflow-auto rounded bg-muted/60 p-2 font-mono text-[11px] leading-relaxed break-all whitespace-pre-wrap">
           {formatJson(text)}
         </pre>
@@ -118,4 +127,11 @@ function ToolSection({ title, text, empty }: { title: string; text?: string; emp
       )}
     </section>
   );
+}
+
+/** 输出文本里的 unified diff 片段（`file_edit` 结果以「已修改 …」开头，后接 diff）。 */
+function extractDiff(text?: string): string | undefined {
+  if (!text) return undefined;
+  const idx = text.indexOf("--- a/");
+  return idx >= 0 ? text.slice(idx) : undefined;
 }
