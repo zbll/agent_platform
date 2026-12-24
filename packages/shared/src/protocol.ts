@@ -125,6 +125,10 @@ export const zRequest = z.discriminatedUnion("method", [
           edited: z.record(z.string(), z.record(z.string(), z.unknown())).optional(),
           /** 本会话内免审批的工具名（批准后不再询问）。 */
           always: z.array(z.string()).optional(),
+          /** 写入工作区权限文件（`.agent/settings.local.json`）的允许规则。 */
+          alwaysRules: z
+            .array(z.object({ callId: z.string(), rule: z.string().min(1) }))
+            .optional(),
         }),
         z.object({
           kind: z.literal("ask_user"),

@@ -20,6 +20,7 @@ import {
 } from "./compaction";
 import { evaluateToolCall, getTool, listTools } from "../tools/registry";
 import type { ToolContext } from "../tools/registry";
+import { matchPermissionRule, readWorkspacePermissions } from "../tools/permissions";
 // 副作用导入：确保 buildGraph 前所有内置工具已注册。
 import "../tools/registerBuiltins";
 
@@ -194,21 +195,35 @@ async function approvalNode(
   const calls = s.pendingCalls ?? [];
   const toolCtx: ToolContext = { workspace: s.context?.workspace, createSkill: createSkillOf(config) };
   const exempt = exemptToolsOf(config);
+  // 工作区权限规则（`.agent/settings.local.json`）：每轮审批现读一次。
+  const workspacePerms = await readWorkspacePermissions(toolCtx.workspace);
 
-  // 拆成「本会话已免审批」与「需要询问」两组，前者直接放行、不挂起。
+  // 拆成「已获免审批」与「需要询问」两组，前者直接放行、不挂起。
+  // 免审批来源：先会话级（按工具名），再工作区权限规则（Claude Code 风格）。
   const autoApproved: ToolCall[] = [];
   const needApproval: ToolCall[] = [];
+  const autoMeta: AgentMeta[] = [];
+  const now = () => new Date().toISOString();
   for (const c of calls) {
-    if (exempt?.has(c.name)) autoApproved.push(c);
-    else needApproval.push(c);
+    if (exempt?.has(c.name)) {
+      autoApproved.push(c);
+      autoMeta.push({ ts: now(), type: "annotate", text: `本会话免审批：${c.name}` });
+      continue;
+    }
+    const args = (c.args ?? {}) as Record<string, unknown>;
+    const rule = workspacePerms.allow.find((r) => matchPermissionRule(r, c.name, args));
+    if (rule) {
+      autoApproved.push(c);
+      autoMeta.push({ ts: now(), type: "annotate", text: `工作区权限允许：${rule}` });
+      continue;
+    }
+    needApproval.push(c);
   }
 
-  const now = () => new Date().toISOString();
-  const meta: AgentMeta[] = autoApproved.map((c) => ({
-    ts: now(),
-    type: "annotate",
-    text: `本会话免审批：${c.name}`,
-  }));
+  const meta: AgentMeta[] = [...autoMeta];
+  if (workspacePerms.malformed) {
+    meta.push({ ts: now(), type: "annotate", text: "工作区权限文件 .agent/settings.local.json 格式非法，已按无规则处理" });
+  }
 
   // 整批都免审批：不挂起，直接进入执行。
   if (needApproval.length === 0) {
@@ -219,22 +234,26 @@ async function approvalNode(
     };
   }
 
-  const pendingAction: PendingAction = {
-    kind: "tool_approval",
-    calls: needApproval.map((c, i) => {
+  const pendingCalls = await Promise.all(
+    needApproval.map(async (c, i) => {
       const tool = getTool(c.name);
       const { risk, reason } = tool
         ? evaluateToolCall(tool, c.args, toolCtx)
         : { risk: "high" as const, reason: "未知工具" };
+      const preview = tool?.preview
+        ? await Promise.resolve(tool.preview(c.args, toolCtx)).catch(() => undefined)
+        : undefined;
       return {
         id: c.id ?? `call-${i}`,
         name: c.name,
         args: c.args as Record<string, unknown>,
         risk,
         reason,
+        ...(preview?.diff ? { diff: preview.diff } : {}),
       };
     }),
-  };
+  );
+  const pendingAction: PendingAction = { kind: "tool_approval", calls: pendingCalls };
 
   // 挂起。图运行到此处产出 __interrupt__ 事件，外部 resume 后继续。
   // interrupt 的返回类型不做静态推导，resume 内容约定为 ApprovalDecision。
