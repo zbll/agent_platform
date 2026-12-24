@@ -17,7 +17,7 @@
   - 沙箱内文件操作（工作区内读写、目录整理）
   - 可插拔的垂直工作流（后续经 LangGraph 子图扩展）
 
-**不做（v1）**：面向研发的 shell 任意执行、git 操作、代码库重因子图。这些不是通用办公的核心场景，且权限面极大。留作后续可选子图。
+**v1 不做**：代码库重因子图。面向研发的 shell 执行与 git 操作已以受控方式接入（`shell_run`、git 封装工具 + 审批与工作区权限规则，见 §6）。
 
 ---
 
@@ -217,12 +217,18 @@ graph TB
 | `doc_read` / `doc_extract` | 低 | PDF/Word/Excel/PPT 文本抽取（本地库处理，不上传） |
 | `doc_transform` | 中 | 改写/翻译/汇总 → 产出新文件到工作区（Word 结构化排版：标题/署名/正文/小节/列表/注脚/表格/图片/页眉页脚页码；也支持 md/txt） |
 | `file_read` / `file_write` / `file_list` | 中 | **仅限用户授权的工作区内**，路径解析后必须落在工作区白名单前缀下 |
+| `shell_run` | 高 | 工作区内执行 shell 命令（可访问工作区外文件，靠审批把关；超时/输出上限/env 密钥过滤） |
+| `file_edit` | 中 | 精准替换文本（唯一匹配或 `replace_all`），审批卡片展示 unified diff |
+| `grep` / `glob` | 低 | 纯 JS 内容搜索 / 文件通配查找（忽略 `.git`、`node_modules` 等） |
+| `git_status` / `git_diff` / `git_log` | 低 | git 封装只读查询 |
+| `git_commit` / `git_branch` | 高 | git 封装写入（不自动 `add -A`；`git_branch` 的 list 降为低） |
 | `ask_user` | 低 | 请求澄清/确认，走同一 interrupt 通道 |
 
-含 shell 的通用命令执行**不在 v1**（办公场景风险/收益不值）。
+含 shell 的通用命令执行以 `shell_run` 提供（high 风险 + 审批 + 工作区权限规则，高危命令由用户审批把关）。
 
 > **实现状态**：`web_fetch`、`web_search`（Bing RSS 默认，Tavily 可选）、`write_memo`（= file_write 的最小实现）、`file_list`、`file_read`、
-> `doc_read`（pdf/docx/xlsx/pptx 本地解析）、`doc_transform`（结构化 Word 排版，支持表格/图片/页眉页脚页码，也支持 md/txt）、`ask_user`（澄清，由独立 `ask` 节点 interrupt 实现）已实现；
+> `doc_read`（pdf/docx/xlsx/pptx 本地解析）、`doc_transform`（结构化 Word 排版，支持表格/图片/页眉页脚页码，也支持 md/txt）、`ask_user`（澄清，由独立 `ask` 节点 interrupt 实现）、
+> `shell_run`、`file_edit`、`grep`、`glob`、git 封装工具已实现；
 > `doc_extract` 待实现。
 >
 > `web_search` 默认使用 Bing RSS；设置页「搜索」选择 Tavily 并保存 key 后自动使用 Tavily
@@ -238,6 +244,11 @@ graph TB
   - 工作中常用操作（如同一文件频繁追加）支持"本次会话免审批"的会话级放行。
     **已实现**：审批面板可勾选「本会话内该工具不再询问」，运行时按 `sessionId → Set<工具名>`
     记录（进程内内存），后续轮到同名工具由审批节点直接放行、不再挂起（v1 按工具名，非按参数）。
+  - **工作区权限规则**（已实现）：审批前读取 `<工作区>/.agent/settings.local.json` 的 `permissions.allow`；
+    规则沿用 Claude Code 风格（`Bash(git status:*)` 前缀匹配、`ToolName(spec)` 精确匹配、`Bash` 为 `shell_run` 别名），
+    命中则直接放行、不挂起并写 annotate。规则型工具审批提供「拒绝 / 本次运行 / 始终允许」三选项，
+    「始终允许」经 `ApprovalDecision.alwaysRules` 在 `resume()` 中写入该文件（前缀取命令前两个 token）。
+    `shell_run` 以当前用户权限运行，工作区约束只限定 cwd、超时与输出，无法阻止访问工作区外文件——由审批把关。
 - 沙箱在工具实现层强制（不是只靠提示词）：路径白名单（解析真实路径，拒绝符号链接/junction 逃逸）、网络地址黑名单（DNS 解析后校验，含逐跳重定向）、超时与大小上限。即使模型被诱导，沙箱也不放行。
   - 已知边界：SSRF 校验与实际请求之间仍存在 DNS rebinding 窗口（Bun fetch 无法固定已校验 IP）；当前作为后续加强项记录。
 
