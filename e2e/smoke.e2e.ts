@@ -51,7 +51,8 @@ test("首次启动引导：未配置 provider 时出现，可稍后配置", asyn
  * 开发工具权限闭环：shell_run 审批三选项 →「始终允许」写工作区权限文件 → 二次执行免审批。
  */
 test("shell_run 始终允许：写入工作区权限文件并二次免审批", async ({ page }) => {
-  const ws = ".tmp/e2e-workspace-shell";
+  // core 进程 cwd 是 apps/core，用绝对路径避免相对路径落到别处。
+  const ws = join(process.cwd(), ".tmp/e2e-workspace-shell");
   rmSync(join(ws, ".agent"), { recursive: true, force: true });
   mkdirSync(ws, { recursive: true });
   await page.addInitScript(() => {
