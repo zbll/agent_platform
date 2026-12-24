@@ -605,9 +605,13 @@ export function useAgent() {
     [state.activeId, state.runs, notify, compacting],
   );
 
-  /** 响应审批（core 语义：放行集合之外的调用一律拒绝；`always` 为本会话免审批工具名）。 */
+  /** 响应审批（core 语义：放行集合之外的调用一律拒绝；`always` 为本会话免审批工具名；`alwaysRules` 写入工作区权限文件）。 */
   const decide = useCallback(
-    async (allows: string[], always?: string[]) => {
+    async (
+      allows: string[],
+      always?: string[],
+      alwaysRules?: { callId: string; rule: string }[],
+    ) => {
       const client = clientRef.current;
       const id = state.activeId;
       if (!client || !id) return;
@@ -615,7 +619,7 @@ export function useAgent() {
       dispatch({ type: "running", sessionId: id, running: true });
       dispatch({ type: "phase", sessionId: id, phase: null });
       try {
-        await client.resume(id, { kind: "tool_approval", allows, always });
+        await client.resume(id, { kind: "tool_approval", allows, always, alwaysRules });
         // 恢复后侧栏的「等待审批」状态需要按最新 checkpoint 刷新。
         dispatch({ type: "sessions", sessions: await client.listSessions() });
       } catch (err) {
