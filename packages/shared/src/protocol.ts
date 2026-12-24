@@ -249,7 +249,7 @@ export const zRequest = z.discriminatedUnion("method", [
     id: zId,
     method: z.literal("skill.create"),
     params: z.object({
-      /** 唯一标识（目录名；只允许小写字母/数字/连字符/下划线）。 */
+      /** 唯一标识（目录名；1–64 字符，仅小写字母/数字/连字符，无首尾或连续连字符，与 frontmatter 的 name 一致）。 */
       name: z.string().min(1),
       /** SKILL.md 正文（含可选的 frontmatter）。 */
       content: z.string().min(1),

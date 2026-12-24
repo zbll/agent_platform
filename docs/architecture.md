@@ -71,7 +71,7 @@ graph TB
 
     subgraph core["核心 bun sidecar（业务重心）"]
         SVR["事件服务<br>WS：127.0.0.1 + token 鉴权"]
-        G["LangGraph 编译图<br>supervisor + 子图"]
+        G["LangGraph 编译图<br>ReAct 审批循环"]
         TOOL["工具子系统<br>沙箱 / 权限 / 审批"]
         PROV["Provider 层<br>多模型抽象"]
         CKPT["SQLite Checkpointer + 会话索引"]
@@ -159,18 +159,23 @@ type PendingAction =
 graph LR
     A["agent<br>LLM 决定 tool_calls"] --> T{"有 tool_calls?"}
     T -->|无| E["总结答复 = END"]
-    T -->|有| AP{"需要审批?"}
-    AP -->|是| H["审批节点<br>interrupt 挂起，等用户决策"]
-    H -->|"Command resume = 决策"| X["execute_tools<br>执行工具"]
-    AP -->|否（低风险）| X
+    T -->|含 ask_user| Q["ask<br>interrupt 澄清"]
+    T -->|有| AP["approve"]
+    AP -->|"免审批（会话级 / 工作区规则）"| X["execute_tools<br>执行工具"]
+    AP -->|"interrupt 挂起，等用户决策"| H["审批卡片"]
+    H -->|"Command resume = 决策"| X
+    Q -->|回答回填 ToolMessage| AP
     X --> A
 ```
 
 关键点：
 
 1. **agent 节点**：用某 provider 的绑定工具 chat model 生成回复 + `tool_calls`。
-2. **审批节点**：遍历 `tool_calls` 组装 `PendingAction` → `interrupt(pendingAction)` 挂起图，内容经 `__interrupt__` 事件发给前端。挂起期间：
-   - 前端收到 `__interrupt__` 事件，渲染"工具审批卡片"（工具名、参数 JSON、风险等级、拒绝/批准/修改按钮）。
+2. **审批节点**：所有非 `ask_user` 的工具调用都进入 `approve`（**当前不按低风险自动放行**）。
+   免审批有两个来源：会话级（`EXEMPT_TOOLS_KEY`，按工具名）与工作区权限规则（§6.2）；命中即进
+   `execute_tools`、不挂起。其余组装 `PendingAction` → `interrupt(pendingAction)` 挂起图，内容经
+   `__interrupt__` 事件发给前端。挂起期间：
+   - 前端收到 `__interrupt__` 事件，渲染「工具审批卡片」（工具名、参数、风险等级、原因；规则型工具展示命令全文或 unified diff 预览与「拒绝 / 本次运行 / 始终允许」三选项，其余工具为批量复选框 + 「本会话内不再询问」）。
    - 用户操作 → 前端发送决策 → 后端 `graph.invoke(new Command({ resume: decision }))` → 图从卡住的节点恢复。
    - 该机制在本机已实测通过（见 §2.2）。
 3. **execute_tools 节点**：执行已批准的 `tool_calls`（自实现，非 langgraph 内置 `ToolNode`——需要按审批结果过滤执行）。沙箱与策略在工具层强制，审批只是 UX 前置。
@@ -194,14 +199,15 @@ graph LR
 graph TB
     CFG["配置：model + provider 名"] --> FACT["Provider 工厂"]
     FACT --> ANT["Anthropic"] --> LC["LangChain ChatModel 统一接口<br>bind_tools / stream"]
-    FACT --> OAI["OpenAI 兼容<br>含豆包 / 通义 / Ollama 端点"]
+    FACT --> OAI["OpenAI 兼容<br>含豆包 / 通义 / DeepSeek 等"]
     FACT --> LLM["Ollama 本地模型"]
     LC --> REACT["ReAct 子图 agent 节点"]
 ```
 
 - 对外只暴露 LangChain `BaseChatModel` 统一接口；图代码不感知具体厂商。
-- OpenAI 兼容通道覆盖豆包、通义、DeepSeek、Ollama 等（配 `baseURL` 即可），降低接入成本。
+- 支持的 provider：`openai-compatible`（自定义 baseURL，覆盖豆包、通义、DeepSeek 等）、`anthropic`、`ollama`；`mock` 仅用于后端离线测试（设置页不提供）。
 - 配置项（`config.toml`）：`[model] provider, model, base_url?, active`；API key 在配置档里以 AES-GCM 密文（`api_key_enc`）保存，不再走环境变量。
+- 模型名不在设置页配置，在聊天输入框右下角从当前档 Base URL 拉取选择（`models.list`）；上下文窗口优先用模型列表返回值，缺失时按模型名推断。
 - 工具 schema：图表定义 Zod schema，经 `bind_tools` 传给模型。
 
 ---
@@ -214,22 +220,20 @@ graph TB
 |------|------|------|
 | `web_search` | 低 | Bing RSS（默认，无需 key）/ Tavily（设置页配置 key，可选） |
 | `web_fetch` | 低 | 抓取文本；**SSRF 防护**：DNS 解析后校验全部 IP、手动跟随重定向并逐跳校验，拒绝内网/回环/私有段地址 |
-| `doc_read` / `doc_extract` | 低 | PDF/Word/Excel/PPT 文本抽取（本地库处理，不上传） |
+| `doc_read` | 低 | PDF/Word/Excel/PPT 文本抽取（本地库处理，不上传） |
 | `doc_transform` | 中 | 改写/翻译/汇总 → 产出新文件到工作区（Word 结构化排版：标题/署名/正文/小节/列表/注脚/表格/图片/页眉页脚页码；也支持 md/txt） |
-| `file_read` / `file_write` / `file_list` | 中 | **仅限用户授权的工作区内**，路径解析后必须落在工作区白名单前缀下 |
-| `shell_run` | 高 | 工作区内执行 shell 命令（可访问工作区外文件，靠审批把关；超时/输出上限/env 密钥过滤） |
-| `file_edit` | 中 | 精准替换文本（唯一匹配或 `replace_all`），审批卡片展示 unified diff |
-| `grep` / `glob` | 低 | 纯 JS 内容搜索 / 文件通配查找（忽略 `.git`、`node_modules` 等） |
+| `file_list` / `file_read` / `write_memo` | 中 | **仅限用户授权的工作区内**，路径解析后必须落在工作区白名单前缀下（`write_memo` 是写文件工具） |
+| `shell_run` | 高 | 工作区内执行 shell 命令（可访问工作区外文件，靠审批把关；超时默认 60s / 上限 120s、输出截断 32KB、env 密钥过滤、超时杀整个进程组） |
+| `file_edit` | 中 | 精准替换文本（唯一匹配或 `replace_all`，保留 CRLF），返回 unified diff；审批卡片展示 diff 预览 |
+| `grep` / `glob` | 低 | 纯 JS 内容搜索 / 文件通配查找（忽略 `.git`、`node_modules` 等，跳过符号链接） |
 | `git_status` / `git_diff` / `git_log` | 低 | git 封装只读查询 |
 | `git_commit` / `git_branch` | 高 | git 封装写入（不自动 `add -A`；`git_branch` 的 list 降为低） |
-| `ask_user` | 低 | 请求澄清/确认，走同一 interrupt 通道 |
+| `ask_user` | 低 | 请求澄清/确认，由 `ask` 节点独立 interrupt（不经审批节点） |
+| `create_skill` | 中 | 把模型写好的 SKILL.md 落盘并注册为新技能 |
+| `skill_<name>` | 低 | 用户/内置技能注册成的轻量工具，调用时返回 SKILL.md 正文 |
 
-含 shell 的通用命令执行以 `shell_run` 提供（high 风险 + 审批 + 工作区权限规则，高危命令由用户审批把关）。
-
-> **实现状态**：`web_fetch`、`web_search`（Bing RSS 默认，Tavily 可选）、`write_memo`（= file_write 的最小实现）、`file_list`、`file_read`、
-> `doc_read`（pdf/docx/xlsx/pptx 本地解析）、`doc_transform`（结构化 Word 排版，支持表格/图片/页眉页脚页码，也支持 md/txt）、`ask_user`（澄清，由独立 `ask` 节点 interrupt 实现）、
-> `shell_run`、`file_edit`、`grep`、`glob`、git 封装工具已实现；
-> `doc_extract` 待实现。
+> **实现状态**：上表全部工具已实现，另有内置技能 `create-skill`（见 `apps/core/src/skills/`）；
+> 规划中的 `doc_extract` 尚未实现。
 >
 > `web_search` 默认使用 Bing RSS；设置页「搜索」选择 Tavily 并保存 key 后自动使用 Tavily
 > （环境变量 `AGENT_SEARCH_PROVIDER` / `TAVILY_API_KEY` 可临时覆盖）。
@@ -237,18 +241,15 @@ graph TB
 
 ### 6.2 权限模型
 
-- 每个工具声明：`{ name, risk: "low" | "medium" | "high", capabilities[], sandbox[] }`。
-- 策略引擎按 [工具, 参数, 上下文] 三元组判级：
-  - `low`：自动放行；
-  - `medium`/`high`：挂起等审批（§4.3）；
-  - 工作中常用操作（如同一文件频繁追加）支持"本次会话免审批"的会话级放行。
-    **已实现**：审批面板可勾选「本会话内该工具不再询问」，运行时按 `sessionId → Set<工具名>`
-    记录（进程内内存），后续轮到同名工具由审批节点直接放行、不再挂起（v1 按工具名，非按参数）。
-  - **工作区权限规则**（已实现）：审批前读取 `<工作区>/.agent/settings.local.json` 的 `permissions.allow`；
-    规则沿用 Claude Code 风格（`Bash(git status:*)` 前缀匹配、`ToolName(spec)` 精确匹配、`Bash` 为 `shell_run` 别名），
-    命中则直接放行、不挂起并写 annotate。规则型工具审批提供「拒绝 / 本次运行 / 始终允许」三选项，
-    「始终允许」经 `ApprovalDecision.alwaysRules` 在 `resume()` 中写入该文件（前缀取命令前两个 token）。
-    `shell_run` 以当前用户权限运行，工作区约束只限定 cwd、超时与输出，无法阻止访问工作区外文件——由审批把关。
+- 每个工具在注册表声明 `{ name, description, schema, risk, run, preview? }`；`preview` 是审批前展示用钩子（如 `file_edit` 算 unified diff，填进 `PendingToolCall.diff`）。
+- 策略引擎按 [工具, 参数, 上下文] 三元组判级（`evaluateToolCall`）：当前按工具声明风险等级给出 `risk`/`reason`，并对 `git_branch(list)` 降为低。
+  - **所有非 `ask_user` 调用都会进入审批节点**（低风险也不自动放行）；以下两个来源命中时直接放行、不挂起：
+    - **会话级免审批**：审批面板勾选「本会话内该工具不再询问」，运行时按 `sessionId → Set<工具名>`（进程内内存）记录，后续同名工具直接放行（按工具名，非按参数）。
+    - **工作区权限规则**：审批前读取 `<工作区>/.agent/settings.local.json` 的 `permissions.allow`；
+      规则沿用 Claude Code 风格（`Bash(git status:*)` 前缀匹配、`ToolName(spec)` 精确匹配、`Bash` 为 `shell_run` 别名），
+      命中则直接放行、不挂起并写 annotate。规则型工具（`shell_run` / `file_edit` / `git_commit` / `git_branch`）审批提供「拒绝 / 本次运行 / 始终允许」三选项，
+      「始终允许」经 `ApprovalDecision.alwaysRules` 在 `resume()` 中写入该文件（shell 前缀取命令前两个 token，非 shell 工具写整工具规则）。
+      `shell_run` 以当前用户权限运行，工作区约束只限定 cwd、超时与输出，无法阻止访问工作区外文件——由审批把关。
 - 沙箱在工具实现层强制（不是只靠提示词）：路径白名单（解析真实路径，拒绝符号链接/junction 逃逸）、网络地址黑名单（DNS 解析后校验，含逐跳重定向）、超时与大小上限。即使模型被诱导，沙箱也不放行。
   - 已知边界：SSRF 校验与实际请求之间仍存在 DNS rebinding 窗口（Bun fetch 无法固定已校验 IP）；当前作为后续加强项记录。
 
@@ -274,7 +275,7 @@ graph TB
 
 ## 8. 数据与持久化
 
-- **配置**：`~/.agent-platform/config.toml`（模型、provider、默认工作区）。TOML 便于人工编辑。
+- **配置**：`~/.agent-platform/config.toml`（模型、provider、搜索、MCP）。TOML 便于人工编辑。
   - `[model]`：provider / model / base_url / active（当前激活档名）。
   - **多套配置档**：`[providers.<name>]` 存多套 provider/base_url/model；API key 以 **AES-GCM 密文**存
     `api_key_enc`（主密钥在 `~/.agent-platform/secret.key`，见 `security/crypto.ts`），明文不落盘。
@@ -284,9 +285,13 @@ graph TB
   - **搜索**：`[search] provider` 记录搜索源；Tavily key 以 AES-GCM 密文存 `api_key_enc`（设置页「搜索」保存，
     `config.saveSearch`）。环境变量 `AGENT_SEARCH_PROVIDER` / `TAVILY_API_KEY` 优先于配置文件。
   - 旧配置（仅 `[model]`）启动时自动迁移为名为 `default` 的单档；旧 `api_key_env` 若其值形如密钥则加密迁移（`api_key_enc`）。
+  - **默认工作区不在 `config.toml`**：首次引导保存的默认工作区存在前端 WebView 的 `localStorage`
+    （`lib/preferences.ts`），新建会话时预填；每次会话的 `workspace` 单独存在会话索引里。
+- **技能**：`~/.agent-platform/skills/<name>/SKILL.md`（可用 `AGENT_SKILLS_DIR` 覆盖）；内置技能随代码分发、只读。
 - **会话**：`~/.agent-platform/agent.db`（bun:sqlite，会话索引与 checkpoint 同库）。
   - langgraph checkpoint 表：**自实现 `BunSqliteCheckpointer`**（实测官方方案不可用，见 §2.2）。
   - 会话索引表（id、标题、created_at、last_active、workspace、消息预览），供左侧会话列表。
+- **工作区权限规则**：`<工作区>/.agent/settings.local.json` 的 `permissions.allow`（数组），由「始终允许」写入或用户手工维护。
 - **key 加密落盘**：API key 以 AES-GCM 密文保存在 `config.toml`（`api_key_enc`），主密钥单独在 `~/.agent-platform/secret.key`；供运行时解密。不再从环境变量读取 key。
 
 ---
@@ -307,10 +312,10 @@ graph TB
 | `session.fork` | `{ sessionId, keep }` | 从某条消息处复制前 `keep` 条消息到新会话，源会话保持不变 |
 | `session.truncate` | `{ sessionId, keep }` | 只保留前 `keep` 条消息，移除其后的上下文（回放/编辑用） |
 | `session.compact` | `{ sessionId }` | 手动压缩上下文（`/compact`），保留最近若干条消息；返回摘要条数与保留条数 |
-| `context.get` | `{ sessionId }` | 上下文占用估算（消息 / 工具定义 / 系统提示，cl100k 估算；窗口按模型名推断） |
+| `context.get` | `{ sessionId }` | 上下文占用估算（消息 / 工具定义 / 系统提示，cl100k 估算；窗口优先用 `models.list` 返回的 `context_window`，缺失时按模型名推断） |
 | `tools.list` | — | 已注册工具及参数 JSON Schema |
 | `run.invoke` | `{ sessionId, content }` | 发起一轮 agent 运行 |
-| `run.resume` | `{ sessionId, decision }`，`decision.kind` 为 `tool_approval`（`allows`/`always`）或 `ask_user`（`answer`） | 恢复 interrupt（审批/澄清） |
+| `run.resume` | `{ sessionId, decision }`，`decision.kind` 为 `tool_approval`（`allows`/`always`/`alwaysRules?`）或 `ask_user`（`answer`） | 恢复 interrupt（审批/澄清）；`alwaysRules` 为「始终允许」的规则列表，写入工作区权限文件 |
 | `run.cancel` | `{ sessionId }` | 中止 |
 | `config.get` / `config.check` | — | 读取当前配置（不回传 key）/ 检查凭据是否就绪 |
 | `config.saveProfiles` | `{ profiles, active, keys? }` | 保存多套 provider 配置档并激活（key 加密落盘） |
@@ -348,12 +353,16 @@ agent_platform/
 │   ├── core/                  # bun + langgraph 核心（sidecar，业务重心）
 │   │   ├── src/
 │   │   │   ├── agent/         # ReAct 审批图与状态定义
-│   │   │   ├── tools/         # 工具实现 + 权限策略 + 沙箱
+│   │   │   ├── tools/         # 工具实现 + 权限策略（permissions.ts）+ 沙箱 + workspaceWalk/diff
 │   │   │   ├── providers/     # Provider 工厂与适配
+│   │   │   ├── search/        # 联网搜索（Bing RSS / Tavily）
+│   │   │   ├── skills/        # 技能发现/校验/内置技能
 │   │   │   ├── security/      # API Key 加密（AES-GCM，本地主密钥）
 │   │   │   ├── mcp/           # MCP 客户端
 │   │   │   ├── store/         # BunSqliteCheckpointer + 会话索引
-│   │   │   └── server/        # WS 服务、运行时、配置/MCP/上下文服务
+│   │   │   ├── context.ts     # 上下文占用估算（token + 窗口）
+│   │   │   ├── config.ts      # 运行时配置（环境变量 / config.toml 读取与迁移）
+│   │   │   └── server/        # WS 服务、运行时、配置/MCP 服务
 │   │   ├── test/              # bun:test 单测 + 图集成测试
 │   │   └── package.json
 │   └── desktop/               # Tauri 壳
@@ -389,6 +398,7 @@ agent_platform/
 | **M2 可用的 agent** | 真实 provider 接入（`@langchain/openai`/`anthropic`/`ollama`，OpenAI 兼容已用 DeepSeek 验证）；`BunSqliteCheckpointer`（bun:sqlite）+ 会话索引；跨实例/重启恢复测试；配置 TOML 化 + MCP v1（stdio） | 多会话持久化可恢复；审批流程完整；核心单测+图集成测试过 |
 | **M3 桌面壳 + UI** | Tauri 工程搭建；前端会话列表/聊天/工具卡片/审批抽屉；sidecar 打包链路（壳、临时端口、token 注入已完成；0.2.0 已产出便携版、MSI 与 NSIS，macOS 侧 `shell:mac` 产出 .dmg 与 .app zip，干净机器验收待做） | 双击 .app 能完成一轮"搜索→汇总→写文件"全流程 |
 | **M4 生态扩展** | 多套 provider 配置档 + 模型在聊天右下角选择；MCP 服务启用/停用；AskUser/澄清；会话级免审批；MCP http/sse 与 `.mcp.json`、web_search、doc_read/doc_transform、首次启动引导、长会话压缩与 `/compact`（均已实现） | 多档切换 / 模型选择 / 启停 / 远端 MCP / 搜索与文档产出可用 |
+| **M4.5 技能与开发能力** | Agent Skills 技能体系（`skill_<name>` 轻量工具 + 设置页「技能」面板 + 内置 `create-skill` + `create_skill` 工具）；开发类工具（`shell_run`、`file_edit`、`grep`/`glob`、git 封装）；工作区权限规则（`.agent/settings.local.json`）与审批三选项 + diff 预览（均已实现） | 对话中创建/调用技能；shell 与文件编辑经审批三选项，可「始终允许」落规则 |
 | **M5 发布** | 打包、签名（必要时公证）、更新通道、首次引导（配 key/工作区）；0.2.0 已提供 Windows 便携版、MSI 与 NSIS，macOS 提供 .dmg 与 .app zip | 干净机器可安装即用 |
 
 ---
